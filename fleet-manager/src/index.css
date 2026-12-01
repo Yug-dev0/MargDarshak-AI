@@ -1,0 +1,394 @@
+/*
+ * NIC / VAHAN government portal theme (issue #65 §2).
+ *
+ * Deliberately utilitarian: light surfaces, dense data, square corners, visible
+ * borders. This is the opposite of the NavNER command centre's dark glass look,
+ * and that contrast is the point — this portal is the bureaucratic origin, not
+ * the operations console.
+ */
+
+:root {
+  /* Chrome */
+  --govt-navy:        #1E3A8A;  /* top bar */
+  --govt-navy-dark:   #172b63;  /* filter strip */
+  --govt-panel-head:  #2563EB;  /* panel title bars */
+
+  /* KPI block fills, per the issue's spec */
+  --kpi-blue:         #60A5FA;  /* bg-blue-400 */
+  --kpi-green:        #22C55E;  /* bg-green-500 per issue §5 */
+  --kpi-yellow:       #EAB308;  /* bg-yellow-500 */
+  --kpi-red:          #EF4444;  /* bg-red-500 */
+  --kpi-royal:        #2563EB;  /* bg-blue-600 per issue §5 */
+
+  /* Surfaces and ink */
+  --page:             #F3F4F6;
+  --surface:          #FFFFFF;
+  --border:           #D1D5DB;
+  --border-strong:    #9CA3AF;
+  --ink:              #111827;
+  --ink-muted:        #6B7280;
+  --up:               #15803D;
+  --down:             #B91C1C;
+
+  /* Chart gridlines stay recessive so bars carry the reading */
+  --grid:             #E5E7EB;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { margin: 0; padding: 0; min-height: 100%; }
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Segoe UI", Tahoma, Verdana, Arial, sans-serif;
+  font-size: 13px;
+}
+
+/* Square corners throughout — government portals do not have rounded cards. */
+button, select, input, table, th, td, .panel, .kpi-block { border-radius: 0; }
+
+/* ── Top bar ──────────────────────────────────────────────────────────────── */
+.govt-topbar {
+  background: linear-gradient(90deg, #172b63 0%, #1E3A8A 65%, #1e40af 100%);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 3px solid #f97316;
+  border-bottom: 3px solid #0f1f4b;
+}
+.govt-brand { display: flex; align-items: center; gap: 10px; }
+.govt-emblem {
+  width: 34px; height: 34px;
+  display: grid; place-items: center;
+  border: 1px solid rgba(255,255,255,0.5);
+  font-size: 18px;
+}
+.govt-title { font-size: 15px; font-weight: 700; letter-spacing: 0.3px; line-height: 1.15; }
+.govt-subtitle { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85; }
+.govt-topbar-right { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+
+/* ── Filter strip ─────────────────────────────────────────────────────────── */
+.govt-filters {
+  background: var(--govt-navy-dark);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 7px 14px;
+  flex-wrap: wrap;
+}
+.govt-filter { display: flex; align-items: center; gap: 7px; }
+.govt-filter label { font-size: 12px; white-space: nowrap; }
+.govt-filter select {
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  padding: 3px 6px;
+  font-size: 12px;
+  min-width: 150px;
+  font-family: inherit;
+}
+.govt-refresh {
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  padding: 3px 9px;
+  cursor: pointer;
+  font-size: 13px;
+  font-family: inherit;
+}
+.govt-refresh:hover { background: #E5E7EB; }
+.govt-refresh:disabled { opacity: 0.6; cursor: default; }
+
+.govt-notice {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 5px 14px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+/* ── KPI row ──────────────────────────────────────────────────────────────── */
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  padding: 10px 10px 0;
+}
+@media (max-width: 1200px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+
+.kpi-block {
+  color: #fff;
+  padding: 14px 14px 16px;
+  min-height: 86px;
+  border: 1px solid rgba(0,0,0,0.12);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.kpi-block:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+.kpi-value { font-size: 28px; font-weight: 600; line-height: 1.05; }
+.kpi-label { font-size: 12px; margin-top: 5px; font-weight: 500; }
+
+/* Dense breakdown table directly beneath each block, as in the reference. */
+.kpi-table-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: none;
+  padding: 6px 8px 8px;
+}
+.kpi-table-title {
+  text-align: center;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 3px 0 5px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+table.govt-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.govt-table th {
+  text-align: left;
+  font-weight: 700;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+table.govt-table td { padding: 4px 5px; border-bottom: 1px solid #F3F4F6; }
+table.govt-table tbody tr:hover { background: #F8FAFC; }
+table.govt-table td.num, table.govt-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.delta-up { color: var(--up); }
+.delta-down { color: var(--down); }
+.delta-none { color: var(--ink-muted); }
+.kpi-empty { color: var(--ink-muted); padding: 6px 4px; font-style: italic; }
+
+/* ── Action bar ───────────────────────────────────────────────────────────── */
+.govt-actions { padding: 10px; display: flex; gap: 10px; align-items: center; }
+.govt-btn {
+  background: var(--govt-navy);
+  color: #fff;
+  border: 1px solid #0f1f4b;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+.govt-btn:hover { background: #16306f; }
+.govt-btn-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--border-strong); }
+.govt-btn-secondary:hover { background: #E5E7EB; }
+.govt-hint { font-size: 12px; color: var(--ink-muted); }
+
+/* ── Panels & charts ──────────────────────────────────────────────────────── */
+.panel-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 10px 12px;
+}
+@media (max-width: 900px) { .panel-row { grid-template-columns: 1fr; } }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+.panel-head {
+  background: var(--govt-panel-head);
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  text-align: center;
+  padding: 5px 8px;
+}
+.panel-body { padding: 10px 8px 6px; }
+
+.bar-tooltip {
+  position: fixed;
+  background: #111827;
+  color: #fff;
+  font-size: 12px;
+  padding: 4px 8px;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 30;
+}
+
+/* ── Modal ────────────────────────────────────────────────────────────────── */
+.modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(17,24,39,0.45);
+  display: grid; place-items: center;
+  z-index: 40;
+}
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  width: min(560px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+.modal-head {
+  background: var(--govt-navy);
+  color: #fff;
+  padding: 9px 12px;
+  font-weight: 700;
+  font-size: 13px;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.modal-close { background: none; border: none; color: #fff; font-size: 17px; cursor: pointer; line-height: 1; }
+.modal-body { padding: 12px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+@media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
+.field { display: flex; flex-direction: column; gap: 3px; }
+.field label { font-size: 12px; font-weight: 600; }
+.field input, .field select {
+  border: 1px solid var(--border-strong);
+  padding: 5px 6px;
+  font-size: 13px;
+  font-family: inherit;
+}
+.field-req { color: var(--down); }
+.field-error { color: var(--down); font-size: 11px; }
+.modal-foot {
+  display: flex; justify-content: flex-end; gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: #FAFAFA;
+}
+.form-banner { padding: 7px 9px; font-size: 12px; margin-bottom: 10px; border: 1px solid; }
+.form-banner.error { background: #FEF2F2; border-color: #FCA5A5; color: var(--down); }
+.form-banner.ok { background: #F0FDF4; border-color: #86EFAC; color: var(--up); }
+
+/* ── Status strip ─────────────────────────────────────────────────────────── */
+.govt-status {
+  padding: 6px 14px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.govt-error {
+  margin: 10px;
+  padding: 9px 11px;
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  color: var(--down);
+  font-size: 13px;
+}
+
+/* ── Transit summary ──────────────────────────────────────────────────────── */
+.transit-panel { margin: 0 10px 14px; }
+
+.panel-head.transit-head {
+  display: flex; justify-content: space-between; align-items: center;
+  text-align: left;
+}
+.transit-head-meta {
+  display: flex; align-items: center; gap: 6px;
+  font-weight: 600; font-size: 11px; letter-spacing: 0.4px;
+}
+.live-dot { width: 8px; height: 8px; display: inline-block; }
+.live-dot.on  { background: #22C55E; box-shadow: 0 0 0 2px rgba(34,197,94,0.35); }
+.live-dot.off { background: #EF4444; }
+
+.transit-warn {
+  background: #FEF3C7;
+  border-bottom: 1px solid #FCD34D;
+  color: #92400E;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.transit-totals {
+  display: flex; gap: 18px; flex-wrap: wrap;
+  padding: 7px 10px;
+  background: #FAFAFA;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+/* Bounded height so a 50-vehicle fleet does not push the page to absurd
+   length; the header stays put while the body scrolls. */
+.transit-scroll { max-height: 460px; overflow: auto; }
+
+table.transit-table { font-size: 12px; }
+table.transit-table thead th {
+  position: sticky; top: 0;
+  background: #EEF2FF;
+  border-bottom: 1px solid var(--border-strong);
+  z-index: 1;
+}
+table.transit-table td { white-space: nowrap; }
+.transit-row { cursor: pointer; }
+.transit-row:hover { background: #F9FAFB; }
+.transit-row .expander { color: var(--ink-muted); text-align: center; }
+.mono { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 11px; }
+
+/* Marks a row touched by a live event, so the operator can see what moved. */
+.transit-row.just-changed { background: #ECFDF5; }
+.transit-row.just-changed td:first-child { box-shadow: inset 3px 0 0 #22C55E; }
+
+.chip {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  border: 1px solid rgba(0,0,0,0.08);
+}
+
+.transit-detail-row td { background: #F9FAFB; border-bottom: 2px solid var(--border); }
+.transit-detail { padding: 9px 12px 12px 34px; }
+.transit-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 5px 18px;
+  margin-bottom: 9px;
+}
+/* Label above value rather than beside it. Trip and vehicle IDs are UUIDs, and
+   side-by-side they overflowed their grid cell and collided with the next
+   label. */
+.transit-detail-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 12px;
+}
+.transit-detail-grid span {
+  color: var(--ink-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.transit-detail-grid code {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.transition-title {
+  font-weight: 700; font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 3px; margin-bottom: 5px;
+}
+ol.transition-list { list-style: none; margin: 0; padding: 0; }
+.transition {
+  display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap;
+  padding: 3px 0 3px 10px;
+  border-left: 2px solid var(--border-strong);
+  font-size: 12px;
+}
+.transition.kind-REROUTED { border-left-color: #EAB308; }
+.transition.kind-DISPATCHED { border-left-color: #3B82F6; }
+.transition-kind { font-weight: 700; min-width: 88px; }
+.transition-time { color: var(--ink-muted); font-size: 11px; min-width: 118px; }
+.transition-detail { flex: 1 1 220px; }
+.transition-delay { color: var(--down); font-weight: 600; }
+.transition-eta { color: var(--ink-muted); font-size: 11px; }
