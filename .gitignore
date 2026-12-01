@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Environment files & local overrides
+.env
+.env.local
+.env.*.local
+docker-compose.override.yml
+*.db
+
+# Build outputs
+dist/
+build/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Uploads (local dev photo storage)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Logs
+*.log
+
+# OSRM route geometry cache for telemetry simulation
+backend/.cache/
+
+# fleet-manager portal
+fleet-manager/node_modules/
+fleet-manager/dist/
+fleet-manager/.env
