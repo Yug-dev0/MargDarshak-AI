@@ -5,10 +5,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from app.config import settings
 from app.database import async_session, engine
+from app.govt_database import govt_engine
 from app.models import Base
 from app.routers import (
     analytics,
@@ -125,8 +128,33 @@ async def fleet_monitor_ws(websocket: WebSocket):
         manager.disconnect(websocket)
 
 
-# ── Health check ───────────────────────────────────────────────────────────
+# ── Health & Readiness Checks ──────────────────────────────────────────────
 @app.get("/health", tags=["system"])
 async def health_check():
     return {"status": "ok", "service": "margdarshak-ai-backend", "version": "0.4.0"}
-# Trigger reload
+
+
+@app.get("/health/ready", tags=["system"])
+async def readiness_check():
+    """Verify connectivity to both operational (PostGIS) and govt provisioning DBs."""
+    checks: dict[str, str] = {}
+    healthy = True
+
+    for label, db_engine in (("margdarshak_db", engine), ("govt_db", govt_engine)):
+        try:
+            async with db_engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            checks[label] = "ok"
+        except Exception as exc:
+            checks[label] = f"error: {type(exc).__name__}"
+            healthy = False
+
+    status_code = 200 if healthy else 503
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "status": "ready" if healthy else "degraded",
+            "checks": checks,
+            "websocket_clients": len(manager.active_connections),
+        },
+    )
