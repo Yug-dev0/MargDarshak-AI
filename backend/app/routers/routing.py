@@ -8,10 +8,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from geoalchemy2.functions import ST_AsGeoJSON, ST_GeomFromGeoJSON
+from geoalchemy2.functions import ST_AsGeoJSON, ST_GeomFromGeoJSON, ST_X, ST_Y
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models import (
@@ -340,104 +339,82 @@ async def recalculate_trip_route(
 async def get_fleet_status(db: AsyncSession = Depends(get_db)):
     """Return the status of all active fleet trips for the command center."""
     stmt = (
-        select(VehicleTrip)
+        select(
+            VehicleTrip.trip_id,
+            VehicleTrip.vehicle_id,
+            VehicleTrip.origin_name,
+            VehicleTrip.dest_name,
+            VehicleTrip.commodity_type,
+            VehicleTrip.priority_level,
+            VehicleTrip.status,
+            VehicleTrip.estimated_arrival,
+            VehicleTrip.last_rerouted_at,
+            ST_Y(VehicleTrip.origin_coords).label("origin_lat"),
+            ST_X(VehicleTrip.origin_coords).label("origin_lng"),
+            ST_Y(VehicleTrip.dest_coords).label("dest_lat"),
+            ST_X(VehicleTrip.dest_coords).label("dest_lng"),
+            ST_AsGeoJSON(VehicleTrip.original_route_geom).label("original_route_json"),
+            ST_AsGeoJSON(VehicleTrip.current_active_route).label("current_route_json"),
+            Vehicle.name.label("vehicle_name"),
+            Vehicle.license_plate.label("license_plate"),
+            Vehicle.organization.label("organization"),
+        )
+        .outerjoin(Vehicle, Vehicle.id == VehicleTrip.vehicle_id)
         .where(VehicleTrip.status.in_([
             TripStatus.IN_TRANSIT,
             TripStatus.REROUTED,
             TripStatus.PENDING,
         ]))
-        .options(selectinload(VehicleTrip.vehicle))
     )
-    trips = (await db.execute(stmt)).scalars().all()
+    rows = (await db.execute(stmt)).all()
 
-    now = datetime.now(timezone.utc)
+    # Batch-load the latest reroute delay for all rerouted trips in one query.
+    rerouted_trip_ids = [r.trip_id for r in rows if r.status == TripStatus.REROUTED]
+    delay_by_trip: dict[uuid.UUID, int | None] = {}
+    if rerouted_trip_ids:
+        log_stmt = (
+            select(RerouteLog.trip_id, RerouteLog.delay_variance_minutes)
+            .where(RerouteLog.trip_id.in_(rerouted_trip_ids))
+            .order_by(RerouteLog.trip_id, RerouteLog.created_at.desc())
+        )
+        for tid, delay_val in (await db.execute(log_stmt)).all():
+            if tid not in delay_by_trip:
+                delay_by_trip[tid] = delay_val
+
     trip_responses = []
     rerouted_count = 0
     emergency_count = 0
 
-    for trip in trips:
-        # Get route GeoJSON if available
-        original_route = None
-        current_route = None
-
-        if trip.original_route_geom is not None:
-            orig_json = (await db.execute(
-                select(ST_AsGeoJSON(trip.original_route_geom))
-            )).scalar()
-            original_route = _geom_to_geojson(orig_json)
-
-        if trip.current_active_route is not None:
-            curr_json = (await db.execute(
-                select(ST_AsGeoJSON(trip.current_active_route))
-            )).scalar()
-            current_route = _geom_to_geojson(curr_json)
-
-        # Calculate delay
-        delay_min = None
-        if trip.status == TripStatus.REROUTED and trip.last_rerouted_at:
-            # Get the latest reroute log
-            log_stmt = (
-                select(RerouteLog.delay_variance_minutes)
-                .where(RerouteLog.trip_id == trip.trip_id)
-                .order_by(RerouteLog.created_at.desc())
-                .limit(1)
-            )
-            log_delay = (await db.execute(log_stmt)).scalar()
-            delay_min = log_delay
-
-        if trip.status == TripStatus.REROUTED:
+    for row in rows:
+        if row.status == TripStatus.REROUTED:
             rerouted_count += 1
-        if trip.priority_level and trip.priority_level.value == "EMERGENCY":
+        if row.priority_level and row.priority_level.value == "EMERGENCY":
             emergency_count += 1
 
-        commodity = trip.commodity_type.value if trip.commodity_type else "GENERAL"
-        priority = trip.priority_level.value if trip.priority_level else "STANDARD"
-        status = trip.status.value if trip.status else "IN_TRANSIT"
-
-        # Extract origin / destination coordinates from PostGIS points.
-        # These are used by the frontend to call OSRM for real road-snapped
-        # geometry, since stored route geometries may be straight-line placeholders.
-        origin_lat = origin_lng = dest_lat = dest_lng = None
-        if trip.origin_coords is not None:
-            origin_geojson_str = (await db.execute(
-                select(ST_AsGeoJSON(trip.origin_coords))
-            )).scalar()
-            if origin_geojson_str:
-                origin_geom = json.loads(origin_geojson_str)
-                coords = origin_geom.get("coordinates", [])
-                if len(coords) >= 2:
-                    origin_lng, origin_lat = coords[0], coords[1]
-
-        if trip.dest_coords is not None:
-            dest_geojson_str = (await db.execute(
-                select(ST_AsGeoJSON(trip.dest_coords))
-            )).scalar()
-            if dest_geojson_str:
-                dest_geom = json.loads(dest_geojson_str)
-                coords = dest_geom.get("coordinates", [])
-                if len(coords) >= 2:
-                    dest_lng, dest_lat = coords[0], coords[1]
+        commodity = row.commodity_type.value if row.commodity_type else "GENERAL"
+        priority = row.priority_level.value if row.priority_level else "STANDARD"
+        status = row.status.value if row.status else "IN_TRANSIT"
 
         trip_responses.append(FleetTripResponse(
-            trip_id=trip.trip_id,
-            vehicle_id=trip.vehicle_id,
-            vehicle_name=trip.vehicle.name if trip.vehicle else "Unknown",
-            license_plate=trip.vehicle.license_plate if trip.vehicle else None,
-            organization=trip.vehicle.organization if trip.vehicle else None,
-            origin_name=trip.origin_name,
-            dest_name=trip.dest_name,
-            origin_lat=origin_lat,
-            origin_lng=origin_lng,
-            dest_lat=dest_lat,
-            dest_lng=dest_lng,
+            trip_id=row.trip_id,
+            vehicle_id=row.vehicle_id,
+            vehicle_name=row.vehicle_name or "Unknown",
+            license_plate=row.license_plate,
+            organization=row.organization,
+            origin_name=row.origin_name,
+            dest_name=row.dest_name,
+            origin_lat=row.origin_lat,
+            origin_lng=row.origin_lng,
+            dest_lat=row.dest_lat,
+            dest_lng=row.dest_lng,
             commodity_type=commodity,
             priority_level=priority,
             status=status,
-            estimated_arrival=trip.estimated_arrival,
-            last_rerouted_at=trip.last_rerouted_at,
-            delay_minutes=delay_min,
-            original_route=original_route,
-            current_route=current_route,
+            estimated_arrival=row.estimated_arrival,
+            last_rerouted_at=row.last_rerouted_at,
+            delay_minutes=delay_by_trip.get(row.trip_id),
+            original_route=_geom_to_geojson(row.original_route_json),
+            current_route=_geom_to_geojson(row.current_route_json),
         ))
 
     return FleetStatusResponse(
