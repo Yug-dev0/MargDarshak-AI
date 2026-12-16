@@ -412,8 +412,26 @@ async def get_alert_log(
     limit: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ):
-    """Recent alert dispatch log from the in-memory dispatcher."""
+    """Recent alert dispatch log from memory with AlertLog DB fallback."""
     alerts = alert_dispatcher.get_recent_alerts(limit)
+    if not alerts:
+        rows = (
+            await db.execute(
+                select(AlertLog).order_by(AlertLog.created_at.desc()).limit(limit)
+            )
+        ).scalars().all()
+        alerts = [
+            {
+                "alert_id": r.log_id,
+                "tier": r.tier.value if hasattr(r.tier, "value") else str(r.tier),
+                "event_type": r.event_type,
+                "severity": r.severity,
+                "message": r.message,
+                "timestamp": r.created_at.isoformat() if r.created_at else None,
+                "dispatched": r.delivery_status == "dispatched",
+            }
+            for r in rows
+        ]
     return {
         "alerts": alerts,
         "buffered_informational": alert_dispatcher.get_buffered_count(),

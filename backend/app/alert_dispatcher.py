@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
 
@@ -49,11 +49,11 @@ class AlertDispatcher:
     dispatched to SNS.
     """
 
-    def __init__(self, sns_topic_arn: str | None = None) -> None:
+    def __init__(self, sns_topic_arn: str | None = None, max_log_entries: int = 500) -> None:
         self._sns_topic_arn = sns_topic_arn
         self._sns_client = None
         self._batch_buffer: list[dict[str, Any]] = []
-        self._dispatch_log: list[dict[str, Any]] = []
+        self._dispatch_log: deque[dict[str, Any]] = deque(maxlen=max_log_entries)
 
         # Try to initialize SNS client
         if sns_topic_arn:
@@ -109,7 +109,7 @@ class AlertDispatcher:
         # Database persistence
         tier_enum = AlertTier.CRITICAL if tier == "CRITICAL" else AlertTier.INFORMATIONAL
         
-        async def _persist(session: AsyncSession):
+        async def _persist(session: AsyncSession, *, commit: bool) -> None:
             db_log = AlertLog(
                 tier=tier_enum,
                 event_type=event_type,
@@ -121,13 +121,16 @@ class AlertDispatcher:
                 trip_id=event.get("trip_id"),
             )
             session.add(db_log)
-            await session.commit()
+            if commit:
+                await session.commit()
+            else:
+                await session.flush()
 
         if db:
-            await _persist(db)
+            await _persist(db, commit=False)
         else:
             async with async_session() as session:
-                await _persist(session)
+                await _persist(session, commit=True)
 
         return {"tier": tier, "dispatched": dispatched, "logged": True}
 
@@ -210,7 +213,9 @@ class AlertDispatcher:
 
     def get_recent_alerts(self, limit: int = 50) -> list[dict[str, Any]]:
         """Return the most recent alert log entries."""
-        return self._dispatch_log[-limit:][::-1]
+        if limit <= 0:
+            return []
+        return list(self._dispatch_log)[-limit:][::-1]
 
     def get_buffered_count(self) -> int:
         """Return the number of events currently in the batch buffer."""
