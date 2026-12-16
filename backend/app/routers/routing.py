@@ -8,11 +8,12 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from geoalchemy2.functions import ST_AsGeoJSON, ST_GeomFromGeoJSON, ST_X, ST_Y
+from geoalchemy2.functions import ST_AsGeoJSON, ST_GeomFromGeoJSON, ST_MakePoint, ST_X, ST_Y
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.india_data import INDIA_ROAD_NODES
 from app.models import (
     RoadNetworkEdge,
     RoadStatus,
@@ -20,7 +21,9 @@ from app.models import (
     SegmentRiskAssessment,
     TripStatus,
     Vehicle,
+    VehicleStatus,
     VehicleTrip,
+    VehicleType,
 )
 from app.routing_engine import DynamicGraphRouter
 from app.schemas import (
@@ -29,6 +32,8 @@ from app.schemas import (
     RouteCalculateRequest,
     RouteCalculateResponse,
     RouteGeoJSON,
+    TripCreateRequest,
+    TripStatusUpdateRequest,
     TurnByTurnStep,
 )
 from app.websocket import manager
@@ -423,6 +428,182 @@ async def get_fleet_status(db: AsyncSession = Depends(get_db)):
         rerouted_count=rerouted_count,
         emergency_count=emergency_count,
     )
+
+
+def _resolve_hub_coords(place_name: str) -> tuple[float, float] | None:
+    """Resolve a city/hub name against INDIA_ROAD_NODES (returns (lng, lat))."""
+    q = place_name.strip().lower()
+    if not q:
+        return None
+    for node in INDIA_ROAD_NODES.values():
+        name = node["name"].lower()
+        if name == q or q in name or name.split()[0] in q:
+            return (float(node["lng"]), float(node["lat"]))
+    return None
+
+
+@router.get("/hubs")
+async def list_highway_hubs():
+    """Return the Pan-India National Highway hub directory for dispatch forms."""
+    return {
+        "hubs": [
+            {"id": nid, "name": info["name"], "lat": info["lat"], "lng": info["lng"]}
+            for nid, info in sorted(INDIA_ROAD_NODES.items())
+        ]
+    }
+
+
+@router.post("/trips", response_model=FleetTripResponse, status_code=201)
+async def create_trip(
+    payload: TripCreateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Create and dispatch a new shipment trip, computing its initial A* route."""
+    if payload.origin_lat is not None and payload.origin_lng is not None:
+        o_lng, o_lat = payload.origin_lng, payload.origin_lat
+    else:
+        resolved = _resolve_hub_coords(payload.origin_name)
+        if not resolved:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unknown origin '{payload.origin_name}'. Provide coordinates or select a listed hub.",
+            )
+        o_lng, o_lat = resolved
+
+    if payload.dest_lat is not None and payload.dest_lng is not None:
+        d_lng, d_lat = payload.dest_lng, payload.dest_lat
+    else:
+        resolved = _resolve_hub_coords(payload.dest_name)
+        if not resolved:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unknown destination '{payload.dest_name}'. Provide coordinates or select a listed hub.",
+            )
+        d_lng, d_lat = resolved
+
+    vehicle = None
+    if payload.vehicle_id is not None:
+        vehicle = await db.get(Vehicle, payload.vehicle_id)
+        if vehicle is None:
+            raise HTTPException(status_code=404, detail="Vehicle not found")
+    elif payload.license_plate:
+        plate = payload.license_plate.strip().upper()
+        vehicle = (
+            await db.execute(select(Vehicle).where(Vehicle.license_plate == plate))
+        ).scalar_one_or_none()
+        if vehicle is None:
+            vehicle = Vehicle(
+                name=plate,
+                type=VehicleType.truck,
+                status=VehicleStatus.active,
+                license_plate=plate,
+                organization=payload.organization or "MargDarshak Logistics",
+                depot_origin=payload.origin_name,
+                target_district=payload.dest_name,
+                current_location=ST_MakePoint(o_lng, o_lat),
+                last_ping=datetime.now(timezone.utc),
+            )
+            db.add(vehicle)
+            await db.flush()
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide either vehicle_id or license_plate to dispatch a shipment.",
+        )
+
+    # Compute initial route via graph router if edges exist
+    graph_router = await _build_router_from_db(db)
+    blocked_ids = await _get_blocked_edge_ids(db)
+    hazard_penalties = await _get_hazard_penalties(db)
+    graph_router.apply_dynamic_costs(
+        blocked_edge_ids=blocked_ids,
+        hazard_penalties=hazard_penalties,
+    )
+
+    origin_node = graph_router.find_nearest_node(o_lng, o_lat)
+    dest_node = graph_router.find_nearest_node(d_lng, d_lat)
+    route_result = (
+        graph_router.compute_optimal_route(origin_node, dest_node)
+        if origin_node is not None and dest_node is not None
+        else None
+    )
+
+    now = datetime.now(timezone.utc)
+    if route_result:
+        route_geojson = route_result["route_geojson"]
+        eta = now + timedelta(minutes=route_result["estimated_duration_min"])
+    else:
+        route_geojson = {
+            "type": "LineString",
+            "coordinates": [[o_lng, o_lat], [d_lng, d_lat]],
+        }
+        eta = now + timedelta(hours=6)
+
+    route_json_str = json.dumps(route_geojson)
+    trip = VehicleTrip(
+        vehicle_id=vehicle.id,
+        origin_name=payload.origin_name.strip(),
+        origin_coords=ST_MakePoint(o_lng, o_lat),
+        dest_name=payload.dest_name.strip(),
+        dest_coords=ST_MakePoint(d_lng, d_lat),
+        commodity_type=payload.commodity_type,
+        priority_level=payload.priority_level,
+        status=TripStatus.IN_TRANSIT,
+        original_route_geom=ST_GeomFromGeoJSON(route_json_str),
+        current_active_route=ST_GeomFromGeoJSON(route_json_str),
+        estimated_arrival=eta,
+    )
+    db.add(trip)
+    await db.commit()
+    await db.refresh(trip)
+
+    await manager.broadcast({
+        "event": "fleet_update",
+        "data": {"trip_id": str(trip.trip_id), "vehicle_id": str(vehicle.id)},
+    })
+
+    return FleetTripResponse(
+        trip_id=trip.trip_id,
+        vehicle_id=vehicle.id,
+        vehicle_name=vehicle.name,
+        license_plate=vehicle.license_plate,
+        organization=vehicle.organization,
+        origin_name=trip.origin_name,
+        dest_name=trip.dest_name,
+        origin_lat=o_lat,
+        origin_lng=o_lng,
+        dest_lat=d_lat,
+        dest_lng=d_lng,
+        commodity_type=trip.commodity_type.value,
+        priority_level=trip.priority_level.value,
+        status=trip.status.value,
+        estimated_arrival=trip.estimated_arrival,
+        last_rerouted_at=trip.last_rerouted_at,
+        delay_minutes=None,
+        original_route=RouteGeoJSON(**route_geojson),
+        current_route=RouteGeoJSON(**route_geojson),
+    )
+
+
+@router.patch("/trips/{trip_id}/status")
+async def update_trip_status(
+    trip_id: uuid.UUID,
+    payload: TripStatusUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Transition a trip's status (e.g. halt to PENDING, resume IN_TRANSIT, or COMPLETE)."""
+    trip = await db.get(VehicleTrip, trip_id)
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found")
+
+    trip.status = payload.status
+    await db.commit()
+
+    await manager.broadcast({
+        "event": "fleet_update",
+        "data": {"trip_id": str(trip.trip_id), "status": payload.status.value},
+    })
+    return {"trip_id": str(trip.trip_id), "status": payload.status.value}
 
 
 # ── Endpoint 3: LLM Status Explanation (Mocked for Hackathon) ─────────────────

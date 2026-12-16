@@ -7,7 +7,16 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.models import IncidentStatus, IncidentType, VehicleStatus, VehicleType, VehicleClass
+from app.models import (
+    CommodityType,
+    IncidentStatus,
+    IncidentType,
+    TripPriority,
+    TripStatus,
+    VehicleClass,
+    VehicleStatus,
+    VehicleType,
+)
 
 
 # ── Telemetry ──────────────────────────────────────────────────────────────────
@@ -214,6 +223,26 @@ class FleetStatusResponse(BaseModel):
     total_active: int
     rerouted_count: int
     emergency_count: int
+
+
+class TripCreateRequest(BaseModel):
+    """Payload to dispatch a new shipment trip from web or mobile."""
+    origin_name: str = Field(..., min_length=2, max_length=100)
+    dest_name: str = Field(..., min_length=2, max_length=100)
+    commodity_type: CommodityType = CommodityType.GENERAL
+    priority_level: TripPriority = TripPriority.STANDARD
+    license_plate: str | None = Field(None, min_length=2, max_length=20)
+    vehicle_id: uuid.UUID | None = None
+    organization: str | None = Field(None, max_length=100)
+    origin_lat: float | None = Field(None, ge=-90, le=90)
+    origin_lng: float | None = Field(None, ge=-180, le=180)
+    dest_lat: float | None = Field(None, ge=-90, le=90)
+    dest_lng: float | None = Field(None, ge=-180, le=180)
+
+
+class TripStatusUpdateRequest(BaseModel):
+    """Payload to transition a trip's status (e.g. halt, resume, complete)."""
+    status: TripStatus
 
 
 # ── Government Fleet Manager (issue #65) ──────────────────────────────────────
