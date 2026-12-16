@@ -7,12 +7,17 @@ temperature data for arbitrary coordinates via the free Open-Meteo API.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+_pooled_client: contextvars.ContextVar[httpx.AsyncClient | None] = contextvars.ContextVar(
+    "_pooled_client", default=None
+)
 
 # Open-Meteo free API (no key required)
 OPEN_METEO_BASE = "https://api.open-meteo.com/v1/forecast"
@@ -41,7 +46,7 @@ async def fetch_weather_for_point(
     lng: float,
     *,
     timeout: float = 15.0,
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """Fetch current weather conditions for a single coordinate.
 
     Returns a normalised dict with keys matching the WeatherTelemetryRecord
@@ -112,7 +117,7 @@ async def fetch_weather_batch(
     coordinates: list[tuple[float, float]],
     *,
     timeout: float = 15.0,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any] | None]:
     """Fetch weather for multiple coordinate pairs concurrently.
 
     Parameters
@@ -139,8 +144,13 @@ async def _get_with_retries(params: dict[str, Any], *, timeout: float) -> dict[s
     """
     last_exc: Exception | None = None
 
+    shared = _pooled_client.get()
     for attempt in range(MAX_RETRIES):
         try:
+            if shared is not None:
+                resp = await shared.get(OPEN_METEO_BASE, params=params)
+                resp.raise_for_status()
+                return resp.json()
             async with httpx.AsyncClient(timeout=timeout) as client:
                 resp = await client.get(OPEN_METEO_BASE, params=params)
                 resp.raise_for_status()
@@ -181,7 +191,7 @@ async def fetch_weather_for_grid(
     coordinates: list[tuple[float, float]],
     *,
     timeout: float = 15.0,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any] | None]:
     """Fetch weather for many coordinates concurrently, deduplicating by grid square.
 
     Coordinates that round to the same ~11 km Open-Meteo grid square share a single
@@ -190,7 +200,7 @@ async def fetch_weather_for_grid(
 
     Returns
     -------
-    list of weather dicts, one per input coordinate, in input order.
+    list of weather dicts (or None on upstream failure), one per input coordinate.
     """
     if not coordinates:
         return []
@@ -203,12 +213,17 @@ async def fetch_weather_for_grid(
 
     semaphore = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
 
-    async def fetch_key(key: tuple[float, float]) -> dict[str, Any]:
+    async def fetch_key(key: tuple[float, float]) -> dict[str, Any] | None:
         async with semaphore:
             return await fetch_weather_for_point(key[0], key[1], timeout=timeout)
 
     keys = list(groups)
-    results = await asyncio.gather(*(fetch_key(k) for k in keys))
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        token = _pooled_client.set(client)
+        try:
+            results = await asyncio.gather(*(fetch_key(k) for k in keys))
+        finally:
+            _pooled_client.reset(token)
 
     logger.info(
         "[Weather] Fetched %d grid squares for %d cells (%.0f%% fewer requests).",
@@ -216,7 +231,7 @@ async def fetch_weather_for_grid(
         100 * (1 - len(keys) / len(coordinates)) if coordinates else 0,
     )
 
-    out: list[dict[str, Any]] = [{}] * len(coordinates)
+    out: list[dict[str, Any] | None] = [None] * len(coordinates)
     for key, weather in zip(keys, results):
         for idx in groups[key]:
             out[idx] = weather
