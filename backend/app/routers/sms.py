@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
@@ -27,7 +28,7 @@ from twilio.request_validator import RequestValidator
 
 from app.config import settings
 from app.database import get_db
-from app.models import Incident, IncidentSource
+from app.models import Incident, IncidentSource, RiskLevel
 from app.services.sms_bridge import SmsDecodeError, decode_nner_cp
 from app.websocket import manager
 
@@ -37,9 +38,10 @@ router = APIRouter(prefix="/api/v1/sms", tags=["satellite-sms"])
 
 
 def _twiml(message: str) -> Response:
+    safe_msg = escape(message)
     body = (
         '<?xml version="1.0" encoding="UTF-8"?>'
-        f"<Response><Message>{message}</Message></Response>"
+        f"<Response><Message>{safe_msg}</Message></Response>"
     )
     return Response(content=body, media_type="application/xml")
 
@@ -118,6 +120,25 @@ async def receive_sms(
         image_url="PENDING_NETWORK_SYNC",
     )
     db.add(incident)
+    await db.flush()
+    await db.refresh(incident, ["location"])
+
+    if report.severity in (RiskLevel.CRITICAL, RiskLevel.HIGH):
+        from app.services.reroute_trigger import trigger_incident_reroute
+        await trigger_incident_reroute(incident, db)
+
+    from app.alert_dispatcher import alert_dispatcher
+    await alert_dispatcher.process_event(
+        {
+            "event_type": report.incident_type.value,
+            "severity": report.severity.value,
+            "message": report.description or f"Satellite SMS {report.incident_type.value} ({report.incident_id})",
+            "source": "satellite_sms",
+            "location": {"lat": report.lat, "lng": report.lng},
+        },
+        db=db,
+    )
+
     await db.commit()
     await db.refresh(incident)
 
