@@ -1,21 +1,54 @@
-"""POST /api/v1/incident — Accept field incident reports with optional photo."""
+"""Incident reporting endpoints — create, list, update status, and sync deferred photos."""
 
+import logging
 import os
 import uuid as uuid_lib
 from datetime import datetime, timezone
 
 import aiofiles
-from fastapi import APIRouter, Depends, File, Form, UploadFile
-from geoalchemy2.functions import ST_MakePoint
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from geoalchemy2.functions import ST_MakePoint, ST_X, ST_Y
+from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.models import Incident, IncidentType
-from app.schemas import IncidentResponse, IncidentImageSyncResponse
+from app.models import Incident, IncidentStatus, IncidentType
+from app.schemas import IncidentImageSyncResponse, IncidentResponse
 from app.websocket import manager
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/v1", tags=["incidents"])
+
+ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+async def _save_upload_image(image: UploadFile) -> str:
+    """Validate extension & size and persist an uploaded incident photo."""
+    ext = os.path.splitext(image.filename or "")[1].lower() or ".jpg"
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported image format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_IMAGE_EXTENSIONS))}",
+        )
+
+    content = await image.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded image exceeds maximum allowed size of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+        )
+
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+    filename = f"{uuid_lib.uuid4().hex}{ext}"
+    filepath = os.path.join(settings.UPLOAD_DIR, filename)
+    async with aiofiles.open(filepath, "wb") as f:
+        await f.write(content)
+
+    return f"/uploads/{filename}"
 
 
 @router.post("/incident", response_model=IncidentResponse, status_code=201)
@@ -33,19 +66,8 @@ async def create_incident(
     Saves the image locally and broadcasts the new incident to dashboard clients.
     """
     image_url = None
-
-    # Save uploaded image to local storage
     if image and image.filename:
-        os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-        ext = os.path.splitext(image.filename)[1] or ".jpg"
-        filename = f"{uuid_lib.uuid4().hex}{ext}"
-        filepath = os.path.join(settings.UPLOAD_DIR, filename)
-
-        async with aiofiles.open(filepath, "wb") as f:
-            content = await image.read()
-            await f.write(content)
-
-        image_url = f"/uploads/{filename}"
+        image_url = await _save_upload_image(image)
 
     point = ST_MakePoint(lng, lat)
     now = datetime.now(timezone.utc)
@@ -80,13 +102,16 @@ async def create_incident(
     # Dispatch alert
     from app.alert_dispatcher import alert_dispatcher
     severity = "CRITICAL" if type.value in ["landslide", "bridge_collapse"] else "INFORMATIONAL"
-    await alert_dispatcher.process_event({
-        "event_type": type.value,
-        "severity": severity,
-        "message": description or f"New {type.value} reported.",
-        "source": "field_app",
-        "location": {"lat": lat, "lng": lng}
-    })
+    await alert_dispatcher.process_event(
+        {
+            "event_type": type.value,
+            "severity": severity,
+            "message": description or f"New {type.value} reported.",
+            "source": "field_app",
+            "location": {"lat": lat, "lng": lng},
+        },
+        db=db,
+    )
 
     # Broadcast new incident to dashboard clients
     await manager.broadcast(
@@ -133,23 +158,13 @@ async def sync_incident_image(
     short id from the SMS payload — because that is the only identifier the
     phone has; it never learned the server-side UUID.
     """
-    from sqlalchemy import select
-
     incident = (
         await db.execute(select(Incident).where(Incident.readable_id == readable_id))
     ).scalar_one_or_none()
     if incident is None:
-        from fastapi import HTTPException
         raise HTTPException(status_code=404, detail=f"No incident with id {readable_id}")
 
-    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    ext = os.path.splitext(image.filename or "")[1] or ".jpg"
-    filename = f"{uuid_lib.uuid4().hex}{ext}"
-    filepath = os.path.join(settings.UPLOAD_DIR, filename)
-    async with aiofiles.open(filepath, "wb") as f:
-        await f.write(await image.read())
-
-    incident.image_url = f"/uploads/{filename}"
+    incident.image_url = await _save_upload_image(image)
     await db.commit()
 
     await manager.broadcast(
