@@ -75,6 +75,22 @@ async def get_hazard_map(
 
     rows = (await db.execute(stmt)).all()
 
+    # Batch-fetch the latest weather record per H3 cell in a single query
+    h3_ids = [row.h3_index for row in rows]
+    latest_weather_by_cell: dict[str, WeatherTelemetryRecord] = {}
+    if h3_ids:
+        weather_stmt = (
+            select(WeatherTelemetryRecord)
+            .where(WeatherTelemetryRecord.h3_index.in_(h3_ids))
+            .distinct(WeatherTelemetryRecord.h3_index)
+            .order_by(
+                WeatherTelemetryRecord.h3_index,
+                WeatherTelemetryRecord.timestamp.desc(),
+            )
+        )
+        for rec in (await db.execute(weather_stmt)).scalars().all():
+            latest_weather_by_cell[rec.h3_index] = rec
+
     features: list[HazardFeature] = []
 
     for row in rows:
@@ -94,16 +110,7 @@ async def get_hazard_map(
             risk_level = risk_level.value
 
         action_required = classification["action_required"]
-
-        # Fetch latest weather telemetry for enrichment (if available)
-        latest_weather = (
-            await db.execute(
-                select(WeatherTelemetryRecord)
-                .where(WeatherTelemetryRecord.h3_index == row.h3_index)
-                .order_by(WeatherTelemetryRecord.timestamp.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
+        latest_weather = latest_weather_by_cell.get(row.h3_index)
 
         # Parse the PostGIS GeoJSON
         geom_dict = json.loads(row.geojson)
