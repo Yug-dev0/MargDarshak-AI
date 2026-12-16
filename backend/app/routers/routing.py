@@ -152,7 +152,12 @@ async def calculate_route(
     db: AsyncSession = Depends(get_db),
 ):
     """Calculate or recalculate the optimal route for a vehicle trip."""
-    return await recalculate_trip_route(payload.trip_id, payload.avoid_hazards, db)
+    return await recalculate_trip_route(
+        payload.trip_id,
+        payload.avoid_hazards,
+        db,
+        max_hazard_tolerance=payload.max_hazard_tolerance,
+    )
 
 
 async def recalculate_trip_route(
@@ -160,6 +165,7 @@ async def recalculate_trip_route(
     avoid_hazards: bool,
     db: AsyncSession,
     ai_reasoning: str | None = None,
+    max_hazard_tolerance: float = 0.60,
 ) -> RouteCalculateResponse:
     """Core logic to fetch trip, rebuild graph, calculate optimal path, and notify."""
     # 1. Fetch the trip
@@ -171,8 +177,17 @@ async def recalculate_trip_route(
     graph_router = await _build_router_from_db(db)
 
     # 3. Gather dynamic cost inputs
-    blocked_ids = await _get_blocked_edge_ids(db)
-    hazard_penalties = await _get_hazard_penalties(db) if avoid_hazards else {}
+    if avoid_hazards:
+        blocked_ids = await _get_blocked_edge_ids(db)
+        hazard_penalties = await _get_hazard_penalties(db)
+        # Treat segments whose hazard penalty exceeds max_hazard_tolerance as impassable
+        intolerable = [
+            eid for eid, pen in hazard_penalties.items() if pen > max_hazard_tolerance
+        ]
+        blocked_ids = list(set(blocked_ids) | set(intolerable))
+    else:
+        blocked_ids = []
+        hazard_penalties = {}
 
     # 4. Apply dynamic costs
     graph_router.apply_dynamic_costs(
@@ -215,37 +230,19 @@ async def recalculate_trip_route(
     # 7. Generate turn-by-turn instructions
     instructions = graph_router.generate_turn_by_turn(result["path_nodes"])
 
-    # 8. Determine if this is a reroute (trip already had a route)
+    # 8. Determine whether this is a hazard reroute or baseline/revert calculation
     now = datetime.now(timezone.utc)
-    previous_duration = None
-    delay = None
+    previous_duration: float | None = result.get("baseline_duration_min")
+    delay: float | None = None
     status_str = "ROUTE_CALCULATED"
 
-    # Get previous route's duration if exists
-    if trip.current_active_route is not None:
-        previous_duration = trip.estimated_arrival
-        if previous_duration:
-            # Calculate the old duration from the trip's original ETA
-            old_duration_min = None
-            # Check the last reroute log for previous ETA
-            last_log_stmt = (
-                select(RerouteLog)
-                .where(RerouteLog.trip_id == trip.trip_id)
-                .order_by(RerouteLog.created_at.desc())
-                .limit(1)
-            )
-            last_log = (await db.execute(last_log_stmt)).scalar_one_or_none()
-
-            if last_log and last_log.new_eta:
-                # Duration from last reroute
-                old_duration_min = (last_log.new_eta - now).total_seconds() / 60
-            else:
-                old_duration_min = result["estimated_duration_min"] * 0.8  # fallback
-
-            previous_duration = abs(old_duration_min) if old_duration_min else None
-
+    if trip.current_active_route is not None and avoid_hazards:
+        if previous_duration is None and trip.estimated_arrival:
+            remaining_min = (trip.estimated_arrival - now).total_seconds() / 60
+            previous_duration = round(abs(remaining_min), 1) if remaining_min else None
         status_str = "REROUTED_SUCCESSFULLY"
-        delay = result["estimated_duration_min"] - (previous_duration or result["estimated_duration_min"])
+        if previous_duration is not None:
+            delay = round(result["estimated_duration_min"] - previous_duration, 1)
 
     # 9. Update trip record
     new_eta = now + timedelta(minutes=result["estimated_duration_min"])
@@ -258,37 +255,45 @@ async def recalculate_trip_route(
     old_eta = trip.estimated_arrival
     trip.estimated_arrival = new_eta
 
-    if status_str == "REROUTED_SUCCESSFULLY":
+    if not avoid_hazards:
+        trip.status = TripStatus.IN_TRANSIT
+        trip.last_rerouted_at = None
+    elif status_str == "REROUTED_SUCCESSFULLY":
         trip.status = TripStatus.REROUTED
         trip.last_rerouted_at = now
 
         # 10. Log the reroute event
-        delay_min = int(delay) if delay else None
+        delay_min = int(round(delay)) if delay is not None else None
         log = RerouteLog(
             trip_id=trip.trip_id,
-            trigger_reason="HAZARD_AVOIDANCE" if avoid_hazards else "MANUAL_RECALCULATION",
+            trigger_reason="HAZARD_AVOIDANCE",
             old_eta=old_eta,
             new_eta=new_eta,
             delay_variance_minutes=delay_min,
         )
         db.add(log)
-        
+
         # 10.5 Dispatch Reroute Alert
         from app.alert_dispatcher import alert_dispatcher
-        import asyncio
-        
-        msg = f"Vehicle {trip.vehicle_id} rerouted. Delay: {delay_min} mins."
+
+        msg = f"Vehicle {trip.vehicle_id} rerouted. Delay: {delay_min or 0} mins."
         if ai_reasoning:
             msg += f" AI Rationale: {ai_reasoning}"
-            
-        asyncio.create_task(alert_dispatcher.process_event({
-            "event_type": "IMMEDIATE_REROUTE",
-            "severity": "CRITICAL",
-            "message": msg,
-            "trip_id": str(trip.trip_id),
-            "vehicle_id": str(trip.vehicle_id),
-            "source": "routing_engine",
-        }))
+
+        try:
+            await alert_dispatcher.process_event(
+                {
+                    "event_type": "IMMEDIATE_REROUTE",
+                    "severity": "CRITICAL",
+                    "message": msg,
+                    "trip_id": str(trip.trip_id),
+                    "vehicle_id": str(trip.vehicle_id),
+                    "source": "routing_engine",
+                },
+                db=db,
+            )
+        except Exception as exc:
+            logger.warning("[Routing] Failed to persist reroute alert: %s", exc)
 
     await db.flush()
 
