@@ -175,3 +175,72 @@ async def sync_incident_image(
     )
 
     return IncidentImageSyncResponse(readable_id=readable_id, image_url=incident.image_url)
+
+
+class IncidentStatusUpdateRequest(BaseModel):
+    status: IncidentStatus
+
+
+@router.get("/incidents", response_model=list[IncidentResponse])
+async def list_incidents(
+    status: IncidentStatus | None = Query(None, description="Filter by incident status"),
+    type: IncidentType | None = Query(None, description="Filter by incident type"),
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+):
+    """List reported incidents with optional status and type filtering."""
+    stmt = select(
+        Incident.id,
+        Incident.type,
+        ST_Y(Incident.location).label("lat"),
+        ST_X(Incident.location).label("lng"),
+        Incident.image_url,
+        Incident.description,
+        Incident.status,
+        Incident.reported_by,
+        Incident.created_at,
+    )
+    if status is not None:
+        stmt = stmt.where(Incident.status == status)
+    if type is not None:
+        stmt = stmt.where(Incident.type == type)
+    stmt = stmt.order_by(Incident.created_at.desc()).limit(limit)
+
+    rows = (await db.execute(stmt)).all()
+    return [
+        IncidentResponse(
+            id=row.id,
+            type=row.type,
+            lat=row.lat,
+            lng=row.lng,
+            image_url=row.image_url,
+            description=row.description,
+            status=row.status,
+            reported_by=row.reported_by,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@router.patch("/incidents/{incident_id}/status")
+async def update_incident_status(
+    incident_id: uuid_lib.UUID,
+    payload: IncidentStatusUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Update an incident's resolution status and broadcast the change."""
+    incident = await db.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    incident.status = payload.status
+    await db.commit()
+
+    await manager.broadcast(
+        {
+            "event": "incident_updated",
+            "data": {"id": str(incident.id), "status": payload.status.value},
+        }
+    )
+    return {"id": str(incident.id), "status": payload.status.value}
