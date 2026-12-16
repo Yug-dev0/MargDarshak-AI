@@ -9,7 +9,13 @@ from collections import Counter
 import pytest
 
 from app.models import VehicleClass
-from app.routers.govt import FLOOD_ZONE_DISTRICTS, LAST_MILE_CLASSES, _zone_matches
+from app.routers.govt import (
+    ALL_HAZARD_DISTRICTS,
+    FLOOD_ZONE_DISTRICTS,
+    LAST_MILE_CLASSES,
+    ZONE_GROUPS,
+    _zone_matches,
+)
 from app.services.govt_fleet_seed import (
     FLOOD_CORRIDORS,
     LAST_MILE_FLEET_SIZE,
@@ -20,18 +26,18 @@ from app.services.govt_fleet_seed import (
 
 
 class TestScenarioRoster:
-    """§3.2 asks for 50 vehicles split 30 trunk / 20 last-mile."""
+    """Pan-India 24-vehicle roster split 16 trunk / 8 last-mile."""
 
-    def test_roster_is_fifty_vehicles(self):
-        assert len(_plan()) == 50
+    def test_roster_matches_declared_fleet_sizes(self):
+        assert len(_plan()) == TRUNK_FLEET_SIZE + LAST_MILE_FLEET_SIZE == 24
 
-    def test_split_is_thirty_trunk_twenty_last_mile(self):
+    def test_split_is_sixteen_trunk_eight_last_mile(self):
         roster = _plan()
         heavy = [r for r in roster if r[1] is VehicleClass.HEAVY_TRUCK]
         last_mile = [r for r in roster if r[1] in LAST_MILE_CLASSES]
 
-        assert len(heavy) == TRUNK_FLEET_SIZE == 30
-        assert len(last_mile) == LAST_MILE_FLEET_SIZE == 20
+        assert len(heavy) == TRUNK_FLEET_SIZE == 16
+        assert len(last_mile) == LAST_MILE_FLEET_SIZE == 8
 
     def test_licence_plates_are_unique(self):
         """Seeding is idempotent on plate, so duplicates would silently
@@ -44,13 +50,12 @@ class TestScenarioRoster:
         assert VehicleClass.PICKUP_4X4 in classes
         assert VehicleClass.NDRF_BOAT in classes
 
-    def test_every_last_mile_vehicle_targets_a_flood_district(self):
-        """The point of the last-mile fleet is flood-zone reach — one landing
-        outside the zone would be invisible to ?zone=assam_flood."""
-        for plate, vclass, _chassis, _tons, corridor in _plan():
+    def test_every_last_mile_vehicle_targets_a_hazard_district(self):
+        """Last-mile units are deployed across Pan-India flood & landslide belts."""
+        for plate, vclass, _chassis, _tons, corridor, _status, _prio in _plan():
             if vclass is not VehicleClass.HEAVY_TRUCK:
-                assert corridor.district in FLOOD_ZONE_DISTRICTS, (
-                    f"{plate} targets {corridor.district}, not a flood district"
+                assert corridor.district in ALL_HAZARD_DISTRICTS, (
+                    f"{plate} targets {corridor.district}, not a hazard district"
                 )
 
     def test_trunk_fleet_spreads_across_every_corridor(self):
@@ -76,7 +81,7 @@ class TestScenarioRoster:
         assert overlap, "no district is served by both a trunk and a local lane"
 
     def test_capacities_are_plausible(self):
-        for plate, vclass, _chassis, tons, _corridor in _plan():
+        for plate, vclass, _chassis, tons, _corridor, _status, _prio in _plan():
             assert tons > 0, plate
             if vclass is VehicleClass.HEAVY_TRUCK:
                 assert tons >= 10, f"{plate} is a heavy truck carrying {tons}t"
@@ -93,6 +98,17 @@ class TestZoneResolution:
     def test_assam_flood_matches_only_flood_districts(self):
         assert _zone_matches("assam_flood", "Cachar")
         assert not _zone_matches("assam_flood", "Imphal West")
+
+    @pytest.mark.parametrize("zone_key,expected_district,excluded_district", [
+        ("himalayan_landslide", "Chamoli", "Cachar"),
+        ("western_ghats", "Wayanad", "Patna"),
+        ("gangetic_coastal_flood", "Muzaffarpur", "Shimla"),
+        ("northeast", "East Khasi Hills", "Wayanad"),
+    ])
+    def test_pan_india_zone_groups(self, zone_key, expected_district, excluded_district):
+        assert zone_key in ZONE_GROUPS
+        assert _zone_matches(zone_key, expected_district)
+        assert not _zone_matches(zone_key, excluded_district)
 
     def test_assam_flood_excludes_unprovisioned_vehicles(self):
         """A vehicle with no target district must not be counted as
