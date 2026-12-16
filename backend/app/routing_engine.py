@@ -158,6 +158,16 @@ class DynamicGraphRouter:
 
     # ── Route Computation ─────────────────────────────────────────────────────
 
+    def _traversable_graph(self) -> nx.DiGraph:
+        """Return a view excluding inactive or infinite-weight (blocked) edges."""
+        return nx.subgraph_view(
+            self.graph,
+            filter_edge=lambda u, v: (
+                self.graph[u][v].get("is_active", True)
+                and math.isfinite(self.graph[u][v].get("weight", float("inf")))
+            ),
+        )
+
     def compute_optimal_route(
         self,
         origin_node: int,
@@ -175,9 +185,10 @@ class DynamicGraphRouter:
             logger.warning("[Router] Origin or destination node not in graph")
             return None
 
+        traversable = self._traversable_graph()
         try:
             path = nx.dijkstra_path(
-                self.graph, origin_node, destination_node, weight="weight"
+                traversable, origin_node, destination_node, weight="weight"
             )
         except nx.NetworkXNoPath:
             logger.warning(
