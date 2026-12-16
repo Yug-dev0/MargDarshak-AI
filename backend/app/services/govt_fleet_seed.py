@@ -1,4 +1,4 @@
-"""Provisioning of the 50-vehicle Assam scenario (issue #65 §3.2).
+"""Provisioning of the 24-vehicle Pan-India national scenario (issue #65 §3.2).
 
 The demo needs a fleet large enough to look like a real operation and shaped so
 the hazard engine has something to act on: trunk haulage on the NH corridors
@@ -139,8 +139,8 @@ def _staggered_created_at(index: int, total: int) -> datetime:
     return now - timedelta(days=days_ago, minutes=index)
 
 
-TRUNK_FLEET_SIZE = 30
-LAST_MILE_FLEET_SIZE = 20
+TRUNK_FLEET_SIZE = 16
+LAST_MILE_FLEET_SIZE = 8
 
 # Rotated across the last-mile fleet so the flood districts get a realistic mix
 # of road and water capability rather than 20 identical pickups.

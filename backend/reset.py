@@ -1,5 +1,5 @@
 import asyncio
-import selectors
+import sys
 from sqlalchemy import text
 from app.database import async_session
 from app.govt_database import govt_async_session
@@ -19,5 +19,6 @@ async def reset():
     print("Done.")
 
 if __name__ == "__main__":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(reset())
