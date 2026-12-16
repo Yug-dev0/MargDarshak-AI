@@ -232,7 +232,6 @@ class DynamicGraphRouter:
         total_duration = 0.0
         edge_ids = []
         all_coords = []
-        bypassed = 0
 
         for i in range(len(path) - 1):
             u, v = path[i], path[i + 1]
@@ -257,10 +256,36 @@ class DynamicGraphRouter:
                 if coord:
                     all_coords.append(list(coord))
 
-        # Count how many blocked edges were bypassed
-        for u, v, data in self.graph.edges(data=True):
-            if data["weight"] == float("inf"):
-                bypassed += 1
+        # Compare against the unconstrained baseline path to count how many
+        # blocked/penalised corridor segments this route actually bypassed.
+        bypassed = 0
+        baseline_duration = total_duration
+        try:
+            active_view = nx.subgraph_view(
+                self.graph,
+                filter_edge=lambda u, v: self.graph[u][v].get("is_active", True),
+            )
+            base_path = nx.astar_path(
+                active_view,
+                origin_node,
+                destination_node,
+                heuristic=self._astar_heuristic,
+                weight="base_duration_min",
+            )
+            baseline_duration = sum(
+                self.graph[base_path[i]][base_path[i + 1]]["base_duration_min"]
+                for i in range(len(base_path) - 1)
+            )
+            chosen_edge_set = set(edge_ids)
+            for i in range(len(base_path) - 1):
+                edge_data = self.graph[base_path[i]][base_path[i + 1]]
+                if edge_data["edge_id"] not in chosen_edge_set and (
+                    not math.isfinite(edge_data["weight"])
+                    or edge_data.get("hazard_penalty", 0.0) > 0
+                ):
+                    bypassed += 1
+        except nx.NetworkXNoPath:
+            pass
 
         route_geojson = {
             "type": "LineString",
@@ -272,6 +297,7 @@ class DynamicGraphRouter:
             "route_geojson": route_geojson,
             "total_distance_km": round(total_distance, 2),
             "estimated_duration_min": round(total_duration, 1),
+            "baseline_duration_min": round(baseline_duration, 1),
             "edge_ids": edge_ids,
             "bypassed_blocked_count": bypassed,
         }
