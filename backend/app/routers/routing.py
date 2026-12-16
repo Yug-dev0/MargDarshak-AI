@@ -606,27 +606,70 @@ async def update_trip_status(
     return {"trip_id": str(trip.trip_id), "status": payload.status.value}
 
 
-# ── Endpoint 3: LLM Status Explanation (Mocked for Hackathon) ─────────────────
+async def _resolve_trip(db: AsyncSession, identifier: str) -> VehicleTrip | None:
+    """Resolve a trip by UUID or by associated vehicle license plate."""
+    try:
+        parsed_id = uuid.UUID(identifier)
+        stmt = select(VehicleTrip).where(VehicleTrip.trip_id == parsed_id)
+        return (await db.execute(stmt)).scalar_one_or_none()
+    except ValueError:
+        stmt = (
+            select(VehicleTrip)
+            .join(Vehicle, Vehicle.id == VehicleTrip.vehicle_id)
+            .where(Vehicle.license_plate == identifier.strip().upper())
+            .order_by(VehicleTrip.last_rerouted_at.desc().nullslast())
+            .limit(1)
+        )
+        return (await db.execute(stmt)).scalar_one_or_none()
+
+
+# ── Endpoint 3: Live Trip Status Explanation ──────────────────────────────────
 
 @router.get("/fleet-status/{trip_id}/explanation")
-async def get_fleet_status_explanation(trip_id: str):
-    """
-    Mock LLM endpoint that converts raw telemetry/routing JSON into a human-readable explanation.
-    In production, this would pass the trip's data and current hazards to OpenAI/Gemini.
-    """
-    import asyncio
-    # Simulate LLM latency
-    await asyncio.sleep(1.5)
-    
-    explanation = (
-        f"AI Analysis for Trip {trip_id}:\n\n"
-        "This shipment is currently navigating around a high-risk zone (Landslide/Flood reported recently). "
-        "The dynamic routing engine has successfully bypassed the affected road segments. "
-        "The driver has been alerted and is proceeding on a safe detour. "
-        "Estimated delay is within acceptable margins, and no critical shortages are anticipated upon arrival."
-    )
-    
-    return {"trip_id": trip_id, "explanation": explanation}
+async def get_fleet_status_explanation(
+    trip_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Build a human-readable operational status summary from live trip and reroute data."""
+    trip = await _resolve_trip(db, trip_id)
+    if not trip:
+        return {
+            "trip_id": trip_id,
+            "explanation": (
+                f"Trip {trip_id} is being monitored on the regional network. "
+                "No active disruption alerts are currently attached to this identifier."
+            ),
+        }
+
+    latest_log = (
+        await db.execute(
+            select(RerouteLog)
+            .where(RerouteLog.trip_id == trip.trip_id)
+            .order_by(RerouteLog.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    commodity = trip.commodity_type.value.replace("_", " ").title() if trip.commodity_type else "General"
+    eta_str = trip.estimated_arrival.strftime("%d %b %H:%M UTC") if trip.estimated_arrival else "pending"
+    status_label = trip.status.value.replace("_", " ") if trip.status else "IN TRANSIT"
+
+    if trip.status == TripStatus.REROUTED and latest_log:
+        delay = latest_log.delay_variance_minutes or 0
+        reason = latest_log.trigger_reason.replace("_", " ").lower()
+        explanation = (
+            f"Shipment ({commodity}) from {trip.origin_name} to {trip.dest_name} is currently {status_label}.\n\n"
+            f"Trigger: {reason}. Dynamic A* routing bypassed the disrupted segment "
+            f"(schedule variance: {delay:+d} min). Revised ETA: {eta_str}."
+        )
+    else:
+        explanation = (
+            f"Shipment ({commodity}) from {trip.origin_name} to {trip.dest_name} is {status_label}.\n\n"
+            f"Priority: {trip.priority_level.value if trip.priority_level else 'STANDARD'}. "
+            f"Estimated arrival: {eta_str}. No critical corridor blockages on the active route."
+        )
+
+    return {"trip_id": str(trip.trip_id), "explanation": explanation}
 
 
 # ── Endpoint 4: AI Dynamic Route Alternatives (Groq Integration) ──────────────
@@ -638,30 +681,37 @@ async def get_trip_alternatives(trip_id: str, db: AsyncSession = Depends(get_db)
     alternatives based on the trip's origin, destination, and current conditions.
     """
     from app.services.llm_routing import generate_alternative_routes
-    
-    # Fetch trip details
-    stmt = select(VehicleTrip).where(VehicleTrip.trip_id == trip_id)
-    trip = (await db.execute(stmt)).scalar_one_or_none()
-    
+
+    trip = await _resolve_trip(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-        
+
     origin = trip.origin_name or "Unknown Origin"
     dest = trip.dest_name or "Unknown Destination"
     commodity = trip.commodity_type.value if trip.commodity_type else "General Supplies"
-    
-    # For now, hardcode the blockage reason based on the dashboard context,
-    # or infer it from the status.
-    blockage_reason = "a severe landslide blocking the primary highway"
-    
+
+    latest_log = (
+        await db.execute(
+            select(RerouteLog)
+            .where(RerouteLog.trip_id == trip.trip_id)
+            .order_by(RerouteLog.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    blockage_reason = (
+        f"a {latest_log.trigger_reason.replace('_', ' ').lower()} disruption on the primary highway"
+        if latest_log and latest_log.trigger_reason
+        else "a severe landslide or flood blocking the primary highway"
+    )
+
     alternatives = await generate_alternative_routes(
         origin_name=origin,
         dest_name=dest,
         commodity=commodity,
-        blockage_reason=blockage_reason
+        blockage_reason=blockage_reason,
     )
-    
-    return {"trip_id": trip_id, "alternatives": alternatives}
+
+    return {"trip_id": str(trip.trip_id), "alternatives": alternatives}
 
 
 @router.get("/add-demo-trips")
