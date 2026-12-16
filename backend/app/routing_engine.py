@@ -21,6 +21,19 @@ logger = logging.getLogger(__name__)
 # ── Hyperparameters (from PRD §2) ─────────────────────────────────────────────
 ALPHA_HAZARD = 3.0   # Penalty weight for hazard risk
 BETA_GRADIENT = 1.0  # Penalty weight for terrain gradient
+EARTH_RADIUS_KM = 6371.0
+
+
+def _haversine_km(lng1: float, lat1: float, lng2: float, lat2: float) -> float:
+    """Great-circle distance in kilometres between two (lng, lat) points."""
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    d_phi = phi2 - phi1
+    d_lambda = math.radians(lng2 - lng1)
+    h = (
+        math.sin(d_phi / 2) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
+    )
+    return 2.0 * EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(h)))
 
 
 class DynamicGraphRouter:
@@ -36,6 +49,7 @@ class DynamicGraphRouter:
         self._node_coords: dict[int, tuple[float, float]] = {}  # node_id → (lng, lat)
         self._node_names: dict[int, str] = {}                    # node_id → display name
         self._edge_data: dict[tuple[int, int], dict] = {}        # (src, tgt) → metadata
+        self._max_speed_kmh: float = 80.0
 
     # ── Graph Construction ────────────────────────────────────────────────────
 
@@ -58,6 +72,10 @@ class DynamicGraphRouter:
         """
         self.graph.clear()
         self._edge_data.clear()
+        self._max_speed_kmh = max(
+            (float(e.get("base_speed_kmh", 0.0)) for e in edges),
+            default=80.0,
+        ) or 80.0
 
         if nodes:
             for nid, info in nodes.items():
@@ -168,12 +186,21 @@ class DynamicGraphRouter:
             ),
         )
 
+    def _astar_heuristic(self, u: int, v: int) -> float:
+        """Admissible A* heuristic: great-circle travel time at max road speed."""
+        c_u = self._node_coords.get(u)
+        c_v = self._node_coords.get(v)
+        if not c_u or not c_v:
+            return 0.0
+        dist_km = _haversine_km(c_u[0], c_u[1], c_v[0], c_v[1])
+        return (dist_km / self._max_speed_kmh) * 60.0
+
     def compute_optimal_route(
         self,
         origin_node: int,
         destination_node: int,
     ) -> dict[str, Any] | None:
-        """Compute the shortest (lowest-cost) path between two nodes.
+        """Compute the optimal (lowest-cost) path between two nodes via A*.
 
         Returns
         -------
@@ -187,8 +214,12 @@ class DynamicGraphRouter:
 
         traversable = self._traversable_graph()
         try:
-            path = nx.dijkstra_path(
-                traversable, origin_node, destination_node, weight="weight"
+            path = nx.astar_path(
+                traversable,
+                origin_node,
+                destination_node,
+                heuristic=self._astar_heuristic,
+                weight="weight",
             )
         except nx.NetworkXNoPath:
             logger.warning(
@@ -313,15 +344,12 @@ class DynamicGraphRouter:
     # ── Nearest Node Lookup ───────────────────────────────────────────────────
 
     def find_nearest_node(self, lng: float, lat: float) -> int | None:
-        """Find the graph node nearest to the given coordinates.
-
-        Uses simple Euclidean distance (sufficient for regional routing).
-        """
+        """Find the graph node nearest to the given coordinates using Haversine distance."""
         best_node = None
         best_dist = float("inf")
 
         for nid, (nlng, nlat) in self._node_coords.items():
-            d = math.hypot(lng - nlng, lat - nlat)
+            d = _haversine_km(lng, lat, nlng, nlat)
             if d < best_dist:
                 best_dist = d
                 best_node = nid
