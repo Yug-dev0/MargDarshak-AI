@@ -31,6 +31,7 @@ from app.models import (
     RerouteLog,
     RiskLevel,
     SegmentRiskAssessment,
+    SpatialGridCell,
     TripStatus,
     Vehicle,
     VehicleClass,
@@ -366,27 +367,33 @@ async def get_dashboard_summary(
 
     # "Stranded" is a vehicle whose target district currently carries a HIGH or
     # CRITICAL assessment — the dashboard's red block, and the number a
-    # dispatcher acts on first.
-    severe_districts = {
-        d
-        for (d,) in (
-            await db.execute(
-                select(SegmentRiskAssessment.h3_index)
-                .where(
-                    SegmentRiskAssessment.composite_risk_level.in_(
-                        [RiskLevel.HIGH, RiskLevel.CRITICAL]
-                    )
+    # dispatcher acts on first. Falls back to static hazard districts when no
+    # cells have been assessed yet.
+    severe_rows = (
+        await db.execute(
+            select(SegmentRiskAssessment.h3_index, SpatialGridCell.district)
+            .join(
+                SpatialGridCell,
+                SpatialGridCell.h3_index == SegmentRiskAssessment.h3_index,
+            )
+            .where(
+                SegmentRiskAssessment.composite_risk_level.in_(
+                    [RiskLevel.HIGH, RiskLevel.CRITICAL]
                 )
             )
-        ).all()
-    }
+        )
+    ).all()
+    severe_cells = {h3_idx for h3_idx, _ in severe_rows}
+    severe_districts = {dist for _, dist in severe_rows if dist}
+    hazard_districts = severe_districts or ALL_HAZARD_DISTRICTS
+
     stranded = (
         await db.execute(
             select(func.count())
             .select_from(Vehicle)
             .where(
                 Vehicle.status == VehicleStatus.active,
-                Vehicle.target_district.in_(ALL_HAZARD_DISTRICTS),
+                Vehicle.target_district.in_(hazard_districts),
             )
         )
     ).scalar_one()
@@ -456,7 +463,7 @@ async def get_dashboard_summary(
             rows=[
                 {"label": d, "count": c}
                 for d, c in by_district
-                if d in ALL_HAZARD_DISTRICTS
+                if d in hazard_districts
             ][:5],
         ),
         GovtKpiBlock(
@@ -464,7 +471,7 @@ async def get_dashboard_summary(
             label="Clearance Rate (%)",
             value=clearance_rate,
             rows=[
-                {"label": "Severe risk cells", "count": len(severe_districts)},
+                {"label": "Severe risk cells", "count": len(severe_cells)},
                 {"label": "Rerouted trips", "count": rerouted},
             ],
         ),
