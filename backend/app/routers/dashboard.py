@@ -140,18 +140,37 @@ async def get_delay_prediction(db: AsyncSession = Depends(get_db)):
     )
     trip_rows = (await db.execute(stmt)).all()
 
-    # Get risk assessments for computing delay probability
-    risk_stmt = select(SegmentRiskAssessment)
-    risks = (await db.execute(risk_stmt)).scalars().all()
+    # Fetch risk assessments joined with spatial grid cells in a single query
+    risk_stmt = select(
+        SpatialGridCell.district,
+        SpatialGridCell.state,
+        SegmentRiskAssessment.landslide_risk_score,
+        SegmentRiskAssessment.flood_risk_score,
+    ).join(
+        SpatialGridCell,
+        SpatialGridCell.h3_index == SegmentRiskAssessment.h3_index,
+    )
+    risk_rows = (await db.execute(risk_stmt)).all()
 
-    # Build district → max risk score map
     district_risk: dict[str, float] = {}
-    for risk in risks:
-        cell = await db.get(SpatialGridCell, risk.h3_index)
-        if cell:
-            current = district_risk.get(cell.district, 0.0)
-            composite = max(risk.landslide_risk_score, risk.flood_risk_score)
-            district_risk[cell.district] = max(current, composite)
+    for district, _state, ls_score, fl_score in risk_rows:
+        composite = max(ls_score or 0.0, fl_score or 0.0)
+        key = district.lower()
+        district_risk[key] = max(district_risk.get(key, 0.0), composite)
+
+    avg_network_risk = (
+        sum(district_risk.values()) / len(district_risk) if district_risk else 0.0
+    )
+
+    def _corridor_risk(origin_name: str, dest_name: str) -> float:
+        o_low = (origin_name or "").lower()
+        d_low = (dest_name or "").lower()
+        matched = [
+            score
+            for dist, score in district_risk.items()
+            if dist in o_low or dist in d_low or o_low.split()[0] in dist or d_low.split()[0] in dist
+        ]
+        return max(matched) if matched else avg_network_risk
 
     predictions = []
     for row in trip_rows:
@@ -161,7 +180,7 @@ async def get_delay_prediction(db: AsyncSession = Depends(get_db)):
         # Compute delay probability based on:
         # - Trip priority (emergency = higher weight)
         # - Current status (rerouted = already delayed)
-        # - Regional risk scores
+        # - Corridor-specific hazard risk scores
         # - ETA proximity
 
         base_delay_prob = 0.0
@@ -181,9 +200,9 @@ async def get_delay_prediction(db: AsyncSession = Depends(get_db)):
         }
         base_delay_prob += commodity_weight.get(trip.commodity_type, 0.05)
 
-        # Factor 3: Route hazard (max risk from any district)
-        max_risk = max(district_risk.values()) if district_risk else 0.0
-        base_delay_prob += max_risk * 0.40
+        # Factor 3: Corridor hazard risk (origin/destination districts)
+        corridor_risk = _corridor_risk(trip.origin_name, trip.dest_name)
+        base_delay_prob += corridor_risk * 0.40
 
         # Factor 4: ETA check
         if trip.estimated_arrival and trip.estimated_arrival < now:
