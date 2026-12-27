@@ -106,6 +106,36 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
     });
   }, [log?.vehicles, query, classFilter]);
 
+  const exportCsv = () => {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['VehicleNo', 'Class', 'Commodity', 'Priority', 'Origin', 'Destination', 'District', 'CapacityTons', 'Status', 'Reroutes', 'DelayMin', 'Handover'],
+      ...vehicles.map((v) => [
+        v.vid,
+        v.vehicle_class,
+        v.commodity ?? '',
+        v.priority ?? '',
+        v.origin ?? '',
+        v.destination ?? '',
+        v.target_district ?? '',
+        v.cargo_capacity_tons ?? '',
+        v.status,
+        v.reroute_count ?? 0,
+        v.total_delay_minutes ?? 0,
+        v.local_pickup_linked ?? '',
+      ]),
+    ];
+    const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `govt-fleet-transit-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="panel transit-panel">
       <div className="panel-head transit-head">
@@ -162,6 +192,15 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
               <option key={c.value} value={c.value}>{c.label}</option>
             ))}
           </select>
+          <button
+            type="button"
+            className="govt-refresh"
+            onClick={exportCsv}
+            disabled={vehicles.length === 0}
+            title="Download filtered transit log as CSV"
+          >
+            Export CSV
+          </button>
         </div>
       </div>
 
