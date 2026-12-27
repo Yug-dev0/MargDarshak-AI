@@ -53,6 +53,7 @@ export function FleetSideDrawer({
   onShipmentCreated,
 }) {
   const [search, setSearch] = useState('');
+  const [tripFilter, setTripFilter] = useState('ALL');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -84,6 +85,14 @@ export function FleetSideDrawer({
     if (!fleetData?.active_trips) return [];
     let trips = [...fleetData.active_trips];
 
+    if (tripFilter === 'REROUTED') {
+      trips = trips.filter((t) => t.status === 'REROUTED');
+    } else if (tripFilter === 'EMERGENCY') {
+      trips = trips.filter((t) => t.priority_level === 'EMERGENCY');
+    } else if (tripFilter !== 'ALL') {
+      trips = trips.filter((t) => t.commodity_type === tripFilter);
+    }
+
     if (search.trim()) {
       const q = search.toLowerCase();
       trips = trips.filter(t =>
@@ -104,7 +113,7 @@ export function FleetSideDrawer({
       const pb = PRIORITY_CONFIG[b.priority_level]?.order ?? 3;
       return pa - pb;
     });
-  }, [fleetData, search, selectedTripId]);
+  }, [fleetData, search, tripFilter, selectedTripId]);
 
   if (isCollapsed) {
     return (
@@ -151,6 +160,43 @@ export function FleetSideDrawer({
       <button className="fleet-add-btn" id="fleet-add-btn" onClick={() => setIsAddModalOpen(true)}>
         + Add Shipment
       </button>
+
+      {/* Quick Filter Chips */}
+      <div
+        role="group"
+        aria-label="Filter shipments"
+        style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', padding: '0 14px 8px' }}
+      >
+        {[
+          { id: 'ALL', label: 'All' },
+          { id: 'REROUTED', label: '🔀 Rerouted' },
+          { id: 'EMERGENCY', label: '🚨 Emergency' },
+          { id: 'MEDICINE', label: '💊 Meds' },
+          { id: 'FOOD_GRAINS', label: '🌾 Food' },
+          { id: 'FUEL', label: '⛽ Fuel' },
+        ].map((chip) => {
+          const active = tripFilter === chip.id;
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setTripFilter(chip.id)}
+              style={{
+                fontSize: '11px',
+                padding: '3px 8px',
+                borderRadius: '999px',
+                border: active ? '1px solid var(--orange)' : '1px solid var(--border)',
+                background: active ? 'var(--orange-subtle)' : 'rgba(255,255,255,0.03)',
+                color: active ? 'var(--orange)' : 'var(--text-secondary)',
+                fontWeight: active ? 600 : 500,
+              }}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
 
       <AddShipmentModal
         isOpen={isAddModalOpen}
