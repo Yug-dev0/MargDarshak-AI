@@ -24,10 +24,12 @@ configuration is needed in dev.
 
 ## Provisioning the demo scenario
 
-"Provision Scenario Fleet (50)" seeds the Assam scenario: 30 FCI heavy trucks on
-the NH corridors out of Guwahati and 20 last-mile vehicles (4x4 pickups, NDRF
-boats, ambulances) inside the flood districts. Idempotent on licence plate, so
-it is safe to press twice — it tops the fleet up rather than duplicating it.
+"Provision National Scenario Fleet" seeds the Pan-India scenario: 16 FCI heavy
+trucks on national trunk corridors (Delhi–Mumbai, Mumbai–Bengaluru,
+Kolkata–Visakhapatnam, Guwahati–Imphal/Shillong/Silchar, Delhi–Dehradun,
+Kolkata–Patna) and 8 last-mile vehicles (4x4 pickups, NDRF boats, ambulances)
+inside hazard-prone districts. Idempotent on licence plate, so it is safe to
+press twice — it tops the fleet up rather than duplicating it.
 
 ## API consumed
 
