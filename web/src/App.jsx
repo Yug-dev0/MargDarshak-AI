@@ -125,7 +125,10 @@ function App() {
 
   const [tripInstructions, setTripInstructions] = useState({}); // tripId -> instructions
 
-  // Stage 3: Route actions
+  const showSmsToast = useCallback((toast) => {
+    setDriverSmsToast(toast);
+    setTimeout(() => setDriverSmsToast(null), 6000);
+  }, []);
   const handleAcceptRoute = useCallback(async (tripId) => {
     try {
       const result = await triggerReroute(tripId, true, 0.60);
@@ -260,6 +263,7 @@ function App() {
               refetchMap();
               if (created?.trip_id) setSelectedTripId(created.trip_id);
             }}
+            onAlertDispatched={showSmsToast}
           />
 
           {/* CENTER: Full map with 3D perspective */}
@@ -316,6 +320,7 @@ function App() {
             onClose={() => setSelectedTripId(null)}
             onAcceptRoute={handleAcceptRoute}
             onRevertRoute={handleRevertRoute}
+            onAlertDispatched={showSmsToast}
           />
         </div>
       ) : (

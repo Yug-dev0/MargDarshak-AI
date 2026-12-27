@@ -4,6 +4,10 @@
  * when a trip is selected.
  */
 
+import { useState } from 'react';
+
+const API_BASE = import.meta.env.VITE_API_URL || '';
+
 const COMMODITY_LABELS = {
   MEDICINE: { label: 'Pharma / Medicine', icon: '💊', type: 'Pharma' },
   FOOD_GRAINS: { label: 'Food Grains', icon: '🌾', type: 'Grains' },
@@ -27,7 +31,49 @@ function formatDate(dateStr) {
   return new Date(dateStr).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export function TripDetailPanel({ trip, instructions, onClose, onAcceptRoute, onRevertRoute }) {
+export function TripDetailPanel({
+  trip,
+  instructions,
+  onClose,
+  onAcceptRoute,
+  onRevertRoute,
+  onAlertDispatched,
+}) {
+  const [copiedKey, setCopiedKey] = useState(null);
+  const [sendingSms, setSendingSms] = useState(false);
+
+  const copyText = (key, text) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1500);
+  };
+
+  const dispatchSmsAlert = async () => {
+    if (!trip || sendingSms) return;
+    setSendingSms(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/sms/dispatch-alert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trip_id: String(trip.trip_id),
+          status: trip.status,
+          district: trip.dest_name || 'Destination Hub',
+        }),
+      });
+      if (res.ok) {
+        onAlertDispatched?.({
+          phone: `${trip.license_plate || trip.vehicle_name} (${trip.dest_name})`,
+          message: `Dispatch advisory sent for ${trip.origin_name} → ${trip.dest_name} (${trip.status}).`,
+        });
+      }
+    } catch (err) {
+      console.error('[TripDetailPanel] SMS alert dispatch failed:', err);
+    } finally {
+      setSendingSms(false);
+    }
+  };
+
   if (!trip) {
     return (
       <aside className="trip-detail-panel trip-detail-empty" id="trip-detail-panel">
@@ -93,7 +139,13 @@ export function TripDetailPanel({ trip, instructions, onClose, onAcceptRoute, on
               <span className="trip-detail-field-label">Tracking No.</span>
               <span className="trip-detail-field-value tracking-id">
                 #{(trip.trip_id || '').slice(0, 7).toUpperCase()}
-                <button className="copy-btn" title="Copy" onClick={() => navigator.clipboard.writeText(trip.trip_id)}>⎘</button>
+                <button
+                  className="copy-btn"
+                  title="Copy tracking ID"
+                  onClick={() => copyText('id', trip.trip_id)}
+                >
+                  {copiedKey === 'id' ? '✓' : '⎘'}
+                </button>
               </span>
             </div>
             <div className="trip-detail-field">
@@ -141,8 +193,28 @@ export function TripDetailPanel({ trip, instructions, onClose, onAcceptRoute, on
               </div>
             </div>
             <div className="driver-actions">
-              <button className="driver-action-btn" title="Contact">📞</button>
-              <button className="driver-action-btn" title="Message">💬</button>
+              <button
+                className="driver-action-btn"
+                title="Copy dispatch summary"
+                aria-label="Copy dispatch summary"
+                onClick={() =>
+                  copyText(
+                    'driver',
+                    `${trip.license_plate || trip.vehicle_name} | ${trip.organization || 'MargDarshak'} | ${trip.origin_name} -> ${trip.dest_name}`,
+                  )
+                }
+              >
+                {copiedKey === 'driver' ? '✓' : '📞'}
+              </button>
+              <button
+                className="driver-action-btn"
+                title="Send jurisdiction SMS alert"
+                aria-label="Send SMS alert"
+                disabled={sendingSms}
+                onClick={dispatchSmsAlert}
+              >
+                {sendingSms ? '…' : '💬'}
+              </button>
             </div>
           </div>
           <div className="trip-detail-grid" style={{ marginTop: 12 }}>

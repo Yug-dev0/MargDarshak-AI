@@ -51,6 +51,7 @@ export function FleetSideDrawer({
   mapCenter,
   hazardData,
   onShipmentCreated,
+  onAlertDispatched,
 }) {
   const [search, setSearch] = useState('');
   const [tripFilter, setTripFilter] = useState('ALL');
@@ -339,8 +340,48 @@ export function FleetSideDrawer({
                       <div className="logistics-org-role">Organization</div>
                     </div>
                     <div className="logistics-org-actions">
-                      <button className="logistics-org-btn" title="Contact">📞</button>
-                      <button className="logistics-org-btn" title="Message">💬</button>
+                      <button
+                        type="button"
+                        className="logistics-org-btn"
+                        title="Copy dispatch details"
+                        aria-label="Copy dispatch details"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigator.clipboard?.writeText(
+                            `${trip.license_plate || trip.vehicle_name} (${trip.origin_name} -> ${trip.dest_name})`,
+                          ).catch(() => {});
+                        }}
+                      >
+                        📞
+                      </button>
+                      <button
+                        type="button"
+                        className="logistics-org-btn"
+                        title="Dispatch SMS advisory"
+                        aria-label="Dispatch SMS advisory"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          try {
+                            const res = await fetch(`${API_BASE}/api/v1/sms/dispatch-alert`, {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                trip_id: String(trip.trip_id),
+                                status: trip.status,
+                                district: trip.dest_name || 'Destination Hub',
+                              }),
+                            });
+                            if (res.ok) {
+                              onAlertDispatched?.({
+                                phone: trip.license_plate || trip.vehicle_name,
+                                message: `SMS advisory sent to ${trip.dest_name} officer for ${trip.origin_name} → ${trip.dest_name}.`,
+                              });
+                            }
+                          } catch {}
+                        }}
+                      >
+                        💬
+                      </button>
                     </div>
                   </div>
 
