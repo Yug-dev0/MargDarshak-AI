@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform, Animated } from 'react-native';
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 
 const TABS = [
   { name: 'Home',      icon: '🏠', label: 'Home' },
@@ -9,7 +9,7 @@ const TABS = [
   { name: 'Analytics', icon: '📊', label: 'Analytics' },
 ];
 
-export function FloatingNavBar({ state, descriptors, navigation }) {
+export function FloatingNavBar({ state, navigation }) {
   return (
     <View style={styles.wrapper}>
       <View style={styles.pill}>

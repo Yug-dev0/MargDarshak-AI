@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
-import { View, StyleSheet, Dimensions } from 'react-native';
+import { StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path, Circle } from 'react-native-svg';
-import Animated, { useSharedValue, useAnimatedProps, withTiming, withRepeat, Easing, withSequence, withDelay } from 'react-native-reanimated';
+import Animated, { useSharedValue, useAnimatedProps, withTiming, withRepeat, Easing } from 'react-native-reanimated';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -35,7 +35,7 @@ export function SplashScreen({ navigation }) {
             navigation.replace('MainTabs');
           }
         }, 500);
-      } catch (e) {
+      } catch {
         navigation.replace('Login');
       }
     };

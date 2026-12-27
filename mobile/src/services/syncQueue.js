@@ -120,7 +120,7 @@ export async function syncQueue() {
       await saveToFirestore(payload);
       await dequeue(report._id);
       synced++;
-    } catch (err) {
+    } catch {
       // Network still down — stop trying
     }
   }

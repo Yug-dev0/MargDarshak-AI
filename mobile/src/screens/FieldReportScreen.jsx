@@ -103,7 +103,7 @@ export function FieldReportScreen() {
       });
       snackbarMessage.current = '📍 Location updated from GPS';
       showSnackbar('#22C55E');
-    } catch (err) {
+    } catch {
       Alert.alert('GPS Error', 'Failed to fetch location. Please enter manually.');
     }
   };
@@ -120,7 +120,7 @@ export function FieldReportScreen() {
     }
   };
 
-  const showSnackbar = useCallback((color = '#FF5B22') => {
+  const showSnackbar = useCallback(() => {
     Animated.sequence([
       Animated.timing(snackbarAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
       Animated.delay(3500),
@@ -172,7 +172,7 @@ export function FieldReportScreen() {
         snackbarMessage.current = '✅ Report submitted — live on the dashboard!';
         showSnackbar('#22C55E');
         setTimeout(resetForm, 2500);
-      } catch (_err) {
+      } catch {
         Alert.alert('Submission Error', 'Failed to reach server. Report saved locally.');
         await enqueue(report);
         await updateQueueCount();
@@ -187,7 +187,7 @@ export function FieldReportScreen() {
         setSavedToQueue(true);
         snackbarMessage.current = `📡 Satellite SMS ready (${res.incidentId}) — photo queued for sync`;
         showSnackbar('#22C55E');
-      } catch (_err) {
+      } catch {
         // Device without SMS capability (e.g. simulator) falls back to local offline queue
         await enqueue(report);
         await updateQueueCount();

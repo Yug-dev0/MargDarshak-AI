@@ -2,7 +2,7 @@
  * KPI Carousel — horizontally swipeable cards showing key performance indicators.
  * Card 1: Active Trips (solid orange), Card 2: Running Fleet, Card 3: Critical Risks.
  */
-import React, { useRef } from 'react';
+import React from 'react';
 import { View, Text, ScrollView, StyleSheet, Dimensions } from 'react-native';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');

@@ -3,14 +3,13 @@
  * Works in Expo Go without any native dependency installation.
  * Snap points: 15% | 50% | 90% of screen height.
  */
-import React, { useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
+import React, { useRef, useCallback, forwardRef, useImperativeHandle } from 'react';
 import {
   Animated,
   PanResponder,
   StyleSheet,
   View,
   Dimensions,
-  Platform,
 } from 'react-native';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -39,7 +38,7 @@ const BottomSheet = forwardRef(({ children, initialSnap = 0 }, ref) => {
   const currentSnapRef = useRef(initialSnap);
   const panStartY = useRef(0);
 
-  const snapTo = useCallback((snapIndex, duration = 320) => {
+  const snapTo = useCallback((snapIndex) => {
     currentSnapRef.current = snapIndex;
     const targetY = SCREEN_HEIGHT - SNAP_HEIGHTS[snapIndex];
     Animated.spring(translateY, {
