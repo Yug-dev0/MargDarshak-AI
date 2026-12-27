@@ -38,6 +38,8 @@ function timeAgo(dateStr) {
   return `${Math.floor(mins / 60)}h ago`;
 }
 
+const API_BASE = import.meta.env.VITE_API_URL || '';
+
 export function FleetSideDrawer({
   fleetData,
   loading,
@@ -45,6 +47,7 @@ export function FleetSideDrawer({
   onSelectTrip,
   incidents = [],
   onIncidentFlyTo,
+  onIncidentResolved,
   mapCenter,
   hazardData,
   onShipmentCreated,
@@ -53,6 +56,27 @@ export function FleetSideDrawer({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [showAllIncidents, setShowAllIncidents] = useState(false);
+  const [resolvingId, setResolvingId] = useState(null);
+
+  const handleResolveIncident = async (e, incidentId) => {
+    e.stopPropagation();
+    setResolvingId(incidentId);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/incidents/${incidentId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'resolved' }),
+      });
+      if (res.ok) {
+        onIncidentResolved?.(incidentId);
+      }
+    } catch (err) {
+      console.error('[FleetSideDrawer] Failed to resolve incident:', err);
+    } finally {
+      setResolvingId(null);
+    }
+  };
 
   const hazardFeatures = useMemo(() => hazardData?.features ?? [], [hazardData]);
 
@@ -302,7 +326,7 @@ export function FleetSideDrawer({
         </div>
         {incidents.length > 0 && (
           <div className="fleet-incident-list">
-            {incidents.slice(0, 4).map((inc) => {
+            {(showAllIncidents ? incidents : incidents.slice(0, 4)).map((inc) => {
               // The satellite-SMS bridge (#74) writes this exact sentinel while
               // the photo is still in flight, so it must be distinguished from
               // an app report that simply has no photo — showing a blank
@@ -335,10 +359,46 @@ export function FleetSideDrawer({
                       📡 pending
                     </span>
                   )}
+                  <button
+                    type="button"
+                    disabled={resolvingId === inc.id}
+                    onClick={(e) => handleResolveIncident(e, inc.id)}
+                    title="Mark incident resolved"
+                    aria-label={`Resolve ${inc.type} incident`}
+                    style={{
+                      fontSize: '10px',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      border: '1px solid rgba(34,197,94,0.4)',
+                      background: 'rgba(34,197,94,0.1)',
+                      color: '#4ade80',
+                      marginRight: '4px',
+                    }}
+                  >
+                    {resolvingId === inc.id ? '…' : '✓'}
+                  </button>
                   <span className={`fleet-incident-dot ${inc.status}`}></span>
                 </div>
               );
             })}
+            {incidents.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setShowAllIncidents((v) => !v)}
+                style={{
+                  width: '100%',
+                  marginTop: '6px',
+                  padding: '5px 8px',
+                  fontSize: '11px',
+                  background: 'rgba(255,255,255,0.04)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  borderRadius: '6px',
+                  color: '#94a3b8',
+                }}
+              >
+                {showAllIncidents ? 'Show fewer incidents' : `Show all ${incidents.length} incidents`}
+              </button>
+            )}
           </div>
         )}
       </div>

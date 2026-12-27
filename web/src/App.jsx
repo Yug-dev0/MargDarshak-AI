@@ -91,6 +91,15 @@ function App() {
         refetchMap();
         break;
       }
+      case 'incident_updated': {
+        const { id, status } = message.data;
+        setIncidents((prev) =>
+          status === 'resolved'
+            ? prev.filter((inc) => inc.id !== id)
+            : prev.map((inc) => (inc.id === id ? { ...inc, status } : inc)),
+        );
+        break;
+      }
       case 'driver_sms_alert': {
         setDriverSmsToast(message.data);
         setTimeout(() => setDriverSmsToast(null), 8000);
@@ -224,6 +233,9 @@ function App() {
             onSelectTrip={setSelectedTripId}
             incidents={incidents}
             onIncidentFlyTo={handleFlyTo}
+            onIncidentResolved={(id) =>
+              setIncidents((prev) => prev.filter((inc) => inc.id !== id))
+            }
             mapCenter={mapInstance ? mapInstance.getCenter() : null}
             hazardData={hazardData}
             onShipmentCreated={(created) => {
