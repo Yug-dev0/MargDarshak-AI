@@ -28,6 +28,7 @@ const TYPE_CODES = {
   FLOOD: 'FLD',
   BRIDGE_COLLAPSE: 'BRG',
   ROAD_DAMAGE: 'RB',
+  ROAD_BLOCK: 'RB',
 };
 const SEVERITY_CODES = { CRITICAL: 'C', HIGH: 'H', MODERATE: 'M', LOW: 'L' };
 

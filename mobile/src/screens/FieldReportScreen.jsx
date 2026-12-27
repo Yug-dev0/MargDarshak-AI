@@ -16,17 +16,16 @@ import {
   StatusBar,
   Alert,
   SafeAreaView,
-  Linking,
 } from 'react-native';
 import { NetworkBadge } from '../components/NetworkBadge';
 import { IncidentForm } from '../components/IncidentForm';
 import { PhotoCapture } from '../components/PhotoCapture';
 import { enqueue, syncQueue, getQueue, getCachedMapState } from '../services/syncQueue';
 import { dispatchSatelliteSms, syncPendingSatelliteImages } from '../services/satelliteSms';
+import { submitIncidentToBackend } from '../services/incidentApi';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import NetInfo from '@react-native-community/netinfo';
-import * as SMS from 'expo-sms';
 import { MapView, Marker, PROVIDER_DEFAULT } from '../components/MapView';
 
 export function FieldReportScreen() {
@@ -172,14 +171,9 @@ export function FieldReportScreen() {
         setSubmitted(true);
         snackbarMessage.current = '✅ Report submitted — live on the dashboard!';
         showSnackbar('#22C55E');
-        
-        // Simulation: Send email
-        const emailBody = `Incident: ${incidentType}%0ASeverity: ${severity}%0AState: ${stateName || 'N/A'}%0ALocation: ${location?.lat ?? 26.1445}, ${location?.lng ?? 91.7362}%0ADescription: ${description}`;
-        Linking.openURL(`mailto:ops-alerts@example.com?subject=MargDarshak Incident Report&body=${emailBody}`).catch(() => console.log('Mailto failed'));
-
         setTimeout(resetForm, 2500);
-      } catch (err) {
-        Alert.alert('Submission Error', 'Failed to submit. Report saved locally.');
+      } catch (_err) {
+        Alert.alert('Submission Error', 'Failed to reach server. Report saved locally.');
         await enqueue(report);
         await updateQueueCount();
         setSavedToQueue(true);
@@ -188,23 +182,18 @@ export function FieldReportScreen() {
         setTimeout(resetForm, 2500);
       }
     } else {
-      // Hackathon Video Demo Hook
-      const stateCode = stateName ? stateName.substring(0, 3).toUpperCase() : 'UNK';
-      const typeCode = incidentType ? incidentType.substring(0, 3).toUpperCase() : 'UNK';
-      const sevCode = severity ? severity.charAt(0).toUpperCase() : 'U';
-      const lat = (location?.lat ?? 26.14).toFixed(2);
-      const lng = (location?.lng ?? 91.73).toFixed(2);
-      
-      const compressedPayload = `NNER|INC-88|${typeCode}|${sevCode}|${stateCode}|${lat}|${lng}|${description}`;
-      const isAvailable = await SMS.isAvailableAsync();
-      
-      if (isAvailable) {
-        await SMS.sendSMSAsync(['+910000000000'], compressedPayload);
+      try {
+        const res = await dispatchSatelliteSms(report);
         setSavedToQueue(true);
-        snackbarMessage.current = '📡 Fake SMS dispatched for video demo!';
+        snackbarMessage.current = `📡 Satellite SMS ready (${res.incidentId}) — photo queued for sync`;
         showSnackbar('#22C55E');
-      } else {
-        Alert.alert("Error", "SMS simulator not available.");
+      } catch (_err) {
+        // Device without SMS capability (e.g. simulator) falls back to local offline queue
+        await enqueue(report);
+        await updateQueueCount();
+        setSavedToQueue(true);
+        snackbarMessage.current = '📦 Report Queued locally — waiting for network.';
+        showSnackbar();
       }
       setTimeout(resetForm, 2500);
     }
