@@ -103,9 +103,34 @@ export function AnalyticsDashboard() {
     ? new Date(consignmentState.generated_at).toLocaleTimeString()
     : null;
 
-  // ── Export helper ─────────────────────────────────────────────────────────
+  // ── Export helpers ────────────────────────────────────────────────────────
   const handleGenerateReport = () => {
     window.print();
+  };
+
+  const handleExportCsv = () => {
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Vehicle', 'Origin', 'Destination', 'Commodity', 'Priority', 'Status', 'DelayProbPct', 'RiskClass'],
+      ...predictions.map((p) => [
+        p.vehicle_name,
+        p.origin,
+        p.destination,
+        p.commodity_type,
+        p.priority_level,
+        p.status,
+        Math.round((p.delay_probability ?? 0) * 100),
+        p.risk_classification,
+      ]),
+    ];
+    const csv = rows.map((r) => r.map(escapeCsv).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `margdarshak-operations-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -151,6 +176,15 @@ export function AnalyticsDashboard() {
             aria-label="Refresh analytics"
           >
             <Icon n="refresh" />
+          </button>
+          <button
+            className="ops-icon-btn"
+            onClick={handleExportCsv}
+            title="Export Delay Matrix CSV"
+            aria-label="Export Delay Matrix CSV"
+            id="btn-export-csv"
+          >
+            <Icon n="download" />
           </button>
           <button className="ops-report-btn" onClick={handleGenerateReport} id="btn-generate-report">
             <Icon n="download" /> Generate Report
