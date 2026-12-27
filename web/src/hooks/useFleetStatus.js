@@ -16,7 +16,6 @@ export function useFleetStatus({ enabled = true, pollInterval = 15000 } = {}) {
   const fetchFleet = useCallback(async () => {
     if (!enabled) return;
     try {
-      setLoading(true);
       const res = await fetch(`${API_BASE}/api/v1/routing/fleet-status`);
       if (!res.ok) throw new Error(`Fleet status error: ${res.status}`);
       const data = await res.json();
@@ -33,9 +32,10 @@ export function useFleetStatus({ enabled = true, pollInterval = 15000 } = {}) {
   // Initial fetch + polling
   useEffect(() => {
     if (!enabled) return;
-    fetchFleet();
+    const initTimer = setTimeout(fetchFleet, 0);
     pollRef.current = setInterval(fetchFleet, pollInterval);
     return () => {
+      clearTimeout(initTimer);
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [enabled, fetchFleet, pollInterval]);

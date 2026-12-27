@@ -16,9 +16,6 @@ export function useHazardMap({ district = null, minRisk = 0, enabled = true } = 
 
   const fetchHazardMap = useCallback(async () => {
     if (!enabled) return;
-    setLoading(true);
-    setError(null);
-
     try {
       const params = new URLSearchParams();
       if (district) params.set('district', district);
@@ -32,6 +29,7 @@ export function useHazardMap({ district = null, minRisk = 0, enabled = true } = 
 
       const data = await response.json();
       setHazardData(data);
+      setError(null);
     } catch (err) {
       console.error('[HazardMap] Fetch error:', err);
       setError(err.message);
@@ -42,13 +40,14 @@ export function useHazardMap({ district = null, minRisk = 0, enabled = true } = 
 
   // Initial fetch and auto-refresh
   useEffect(() => {
-    fetchHazardMap();
+    const initTimer = setTimeout(fetchHazardMap, 0);
 
     if (enabled) {
       intervalRef.current = setInterval(fetchHazardMap, REFRESH_INTERVAL);
     }
 
     return () => {
+      clearTimeout(initTimer);
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
   }, [fetchHazardMap, enabled]);

@@ -4,10 +4,10 @@
  * Pinned at top of the dashboard with a pulsing animation. Shows active
  * high-risk corridor segments. Auto-reappears on new critical alerts.
  */
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 
 export function AlertBanner({ hazardData, riskUpdate }) {
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedAtKey, setDismissedAtKey] = useState(null);
 
   // Extract critical and high risk features
   const alerts = useMemo(() => {
@@ -26,12 +26,12 @@ export function AlertBanner({ hazardData, riskUpdate }) {
     [alerts]
   );
 
-  // Auto-reappear when new risk update arrives with critical/high segments
-  useEffect(() => {
-    if (riskUpdate && (riskUpdate.critical_count > 0 || riskUpdate.high_count > 0)) {
-      setDismissed(false);
-    }
-  }, [riskUpdate]);
+  // Key the dismissal to the latest critical/high riskUpdate timestamp so a new
+  // alert batch automatically surfaces the banner without a state-reset effect.
+  const alertKey = riskUpdate && (riskUpdate.critical_count > 0 || riskUpdate.high_count > 0)
+    ? (riskUpdate.timestamp || 'updated')
+    : 'initial';
+  const dismissed = dismissedAtKey === alertKey;
 
   // Don't render if no alerts or dismissed
   if (alerts.length === 0 || dismissed) return null;
@@ -64,7 +64,7 @@ export function AlertBanner({ hazardData, riskUpdate }) {
       </div>
       <button
         className="alert-banner-dismiss"
-        onClick={() => setDismissed(true)}
+        onClick={() => setDismissedAtKey(alertKey)}
         title="Dismiss"
         id="alert-dismiss-btn"
       >

@@ -27,7 +27,6 @@ export function useAnalytics({ enabled = true, refreshInterval = 30000 } = {}) {
   const fetchAll = useCallback(async () => {
     if (!enabled) return;
     try {
-      setLoading(true);
       const fetchJson = async (url) => {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -57,9 +56,10 @@ export function useAnalytics({ enabled = true, refreshInterval = 30000 } = {}) {
 
   useEffect(() => {
     if (!enabled) return;
-    fetchAll();
+    const initTimer = setTimeout(fetchAll, 0);
     pollRef.current = setInterval(fetchAll, refreshInterval);
     return () => {
+      clearTimeout(initTimer);
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [enabled, fetchAll, refreshInterval]);

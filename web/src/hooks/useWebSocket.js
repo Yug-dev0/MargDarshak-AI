@@ -2,7 +2,7 @@
  * Custom hook for WebSocket connection to the backend.
  * Receives live telemetry and incident updates.
  */
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 // Derive the WebSocket URL from the current page origin so the connection goes
 // through the Vite dev proxy on whatever port Vite picked. VITE_WS_URL can
@@ -20,8 +20,6 @@ const RECONNECT_INTERVAL = 3000;
 
 export function useWebSocket(onMessage) {
   const [isConnected, setIsConnected] = useState(false);
-  const wsRef = useRef(null);
-  const reconnectTimer = useRef(null);
   const onMessageRef = useRef(onMessage);
 
   // Keep callback ref current without triggering reconnect
@@ -29,54 +27,58 @@ export function useWebSocket(onMessage) {
     onMessageRef.current = onMessage;
   }, [onMessage]);
 
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-
-    const ws = new WebSocket(getWsUrl());
-
-    ws.onopen = () => {
-      console.log('[WS] Connected');
-      setIsConnected(true);
-      if (reconnectTimer.current) {
-        clearTimeout(reconnectTimer.current);
-        reconnectTimer.current = null;
-      }
-    };
-
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        onMessageRef.current?.(data);
-      } catch (err) {
-        console.error('[WS] Parse error:', err);
-      }
-    };
-
-    ws.onclose = () => {
-      console.log('[WS] Disconnected — reconnecting...');
-      setIsConnected(false);
-      reconnectTimer.current = setTimeout(connect, RECONNECT_INTERVAL);
-    };
-
-    ws.onerror = (err) => {
-      console.error('[WS] Error:', err);
-      ws.close();
-    };
-
-    wsRef.current = ws;
-  }, []);
-
   useEffect(() => {
-    connect();
+    let ws;
+    let reconnectTimer;
+    let closed = false;
+
+    function openSocket() {
+      if (closed) return;
+      ws = new WebSocket(getWsUrl());
+
+      ws.onopen = () => {
+        console.log('[WS] Connected');
+        setIsConnected(true);
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          onMessageRef.current?.(data);
+        } catch (err) {
+          console.error('[WS] Parse error:', err);
+        }
+      };
+
+      ws.onclose = () => {
+        console.log('[WS] Disconnected — reconnecting...');
+        setIsConnected(false);
+        if (!closed) {
+          reconnectTimer = setTimeout(openSocket, RECONNECT_INTERVAL);
+        }
+      };
+
+      ws.onerror = (err) => {
+        console.error('[WS] Error:', err);
+        ws.close();
+      };
+    }
+
+    openSocket();
 
     return () => {
-      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
-      if (wsRef.current) {
-        wsRef.current.onclose = null; // prevent reconnect on unmount
-        wsRef.current.close();
+      closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (ws) {
+        ws.onclose = null; // prevent reconnect on unmount
+        ws.close();
       }
     };
-  }, [connect]);
+  }, []);
 
   return { isConnected };
 }
