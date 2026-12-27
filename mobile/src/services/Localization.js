@@ -24,6 +24,30 @@ const DICTIONARY = {
     'Home': 'Khmat (Home)',
     'Setup': 'Pynbeit (Setup)',
     'Login': 'Pynrung (Login)'
+  },
+  'Kerala': {
+    'Report': 'റിപ്പോർട്ട് (Report)',
+    'Supplies': 'വിതരണം (Supplies)',
+    'Dashboard': 'ഡാഷ്‌ബോർഡ് (Dashboard)',
+    'Home': 'ഹോം (Home)',
+    'Setup': 'സെറ്റപ്പ് (Setup)',
+    'Login': 'ലോഗിൻ (Login)'
+  },
+  'Maharashtra': {
+    'Report': 'तक्रार (Report)',
+    'Supplies': 'पुरवठा (Supplies)',
+    'Dashboard': 'डॅशबोर्ड (Dashboard)',
+    'Home': 'मुख्यपृष्ठ (Home)',
+    'Setup': 'सेटअप (Setup)',
+    'Login': 'लॉगिन (Login)'
+  },
+  'Odisha': {
+    'Report': 'ରିପୋର୍ଟ (Report)',
+    'Supplies': 'ଯୋଗାଣ (Supplies)',
+    'Dashboard': 'ଡ୍ୟାସବୋର୍ଡ (Dashboard)',
+    'Home': 'ହୋମ୍ (Home)',
+    'Setup': 'ସେଟଅପ୍ (Setup)',
+    'Login': 'ଲଗଇନ୍ (Login)'
   }
 };
 

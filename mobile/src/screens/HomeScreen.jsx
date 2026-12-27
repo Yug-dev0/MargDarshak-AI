@@ -207,8 +207,8 @@ export function HomeScreen({ navigation }) {
 
         {/* ── App Info Footer ── */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>MargDarshak AI · Northeast Emergency Response Network</Text>
-          <Text style={styles.footerVersion}>v1.0 · Issue #77</Text>
+          <Text style={styles.footerText}>MargDarshak-AI · Pan-India Logistics & Disaster Network</Text>
+          <Text style={styles.footerVersion}>v1.0 · Field Operations</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

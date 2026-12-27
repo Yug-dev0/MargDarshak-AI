@@ -30,14 +30,18 @@ export function SetupScreen({ navigation }) {
       const response = await fetch('https://raw.githubusercontent.com/sab99r/Indian-States-And-Districts/master/states-and-districts.json');
       const data = await response.json();
       setGovData(data.states);
-      // Filter only North Eastern States for relevance, or show all if preferred. Let's show NE states.
-      const neStates = ['Assam', 'Tripura', 'Meghalaya', 'Mizoram', 'Manipur', 'Nagaland', 'Arunachal Pradesh', 'Sikkim'];
-      
-      const filteredStates = data.states.filter(s => neStates.includes(s.state));
+      const priorityStates = [
+        'Assam', 'Uttarakhand', 'Himachal Pradesh', 'Jammu and Kashmir',
+        'Kerala', 'Maharashtra', 'Bihar', 'Odisha', 'West Bengal',
+        'Tripura', 'Meghalaya', 'Mizoram', 'Manipur', 'Nagaland',
+        'Arunachal Pradesh', 'Sikkim', 'Delhi',
+      ];
+
+      const filteredStates = data.states.filter(s => priorityStates.includes(s.state));
       setStates(filteredStates.length > 0 ? filteredStates.map(s => s.state) : data.states.map(s => s.state));
     } catch (e) {
       console.warn("Failed to fetch live state data, falling back to basic mock", e);
-      setStates(['Assam', 'Tripura']);
+      setStates(['Assam', 'Uttarakhand', 'Kerala', 'Maharashtra', 'Bihar', 'Odisha']);
     } finally {
       setLoading(false);
     }
@@ -94,7 +98,9 @@ export function SetupScreen({ navigation }) {
       ward: selectedWard,
       timestamp: new Date().toISOString()
     };
-    await AsyncStorage.setItem('@jurisdiction_setup', JSON.stringify(setupData));
+    const payload = JSON.stringify(setupData);
+    await AsyncStorage.setItem('@jurisdiction_setup', payload);
+    await AsyncStorage.setItem('@jurisdiction', payload);
     navigation.replace('MainTabs');
   };
 
