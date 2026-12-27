@@ -151,6 +151,11 @@ export default function App() {
     return fleet.vehicles.filter(v => v.commodity === commodity);
   }, [fleet, commodity]);
 
+  const totalCapacityTons = useMemo(
+    () => visibleFleet.reduce((acc, v) => acc + (Number(v.cargo_capacity_tons) || 0), 0),
+    [visibleFleet],
+  );
+
   const commodityRows = useMemo(() => {
     if (!summary?.commodities_in_transit) return [];
     if (commodity === 'All Commodities') return summary.commodities_in_transit;
@@ -237,6 +242,9 @@ export default function App() {
           Fleet in view: <strong>{visibleFleet.length}</strong>
           {fleet?.fleet_count != null && visibleFleet.length !== fleet.fleet_count && (
             <> of {fleet.fleet_count} matching the selected zone</>
+          )}
+          {totalCapacityTons > 0 && (
+            <> &middot; Total capacity: <strong>{totalCapacityTons.toFixed(1)} t</strong></>
           )}
         </span>
         <span>
