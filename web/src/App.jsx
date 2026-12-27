@@ -26,7 +26,7 @@ import { useFleetStatus } from './hooks/useFleetStatus';
 import { useOSRMRoutes } from './hooks/useOSRMRoutes';
 
 function App() {
-  const { vehicles, setVehicles, incidents, setIncidents, loading, refetch: refetchMap } = useMapState();
+  const { vehicles, setVehicles, incidents, setIncidents, loading, error: mapError, refetch: refetchMap } = useMapState();
   const [mapInstance, setMapInstance] = useState(null);
   const [riskUpdate, setRiskUpdate] = useState(null);
   const [selectedTripId, setSelectedTripId] = useState(null);
@@ -40,6 +40,7 @@ function App() {
   const {
     fleetData: rawFleetData,
     loading: fleetLoading,
+    error: fleetError,
     refetch: refetchFleet,
     handleRerouteAlert,
     triggerReroute,
@@ -241,6 +242,43 @@ function App() {
 
       {/* Stage 2: Emergency Alert Banner */}
       <AlertBanner hazardData={hazardData} riskUpdate={riskUpdate} />
+
+      {(mapError || fleetError) && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '8px 20px',
+            background: 'rgba(239, 68, 68, 0.14)',
+            borderBottom: '1px solid rgba(239, 68, 68, 0.35)',
+            color: '#fecaca',
+            fontSize: '12px',
+          }}
+        >
+          <span>Backend sync degraded: {mapError || fleetError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              refetchMap();
+              refetchFleet();
+              refetchHazard();
+            }}
+            style={{
+              background: 'rgba(239, 68, 68, 0.25)',
+              border: '1px solid rgba(239, 68, 68, 0.5)',
+              color: '#fff',
+              padding: '3px 10px',
+              borderRadius: '6px',
+              fontSize: '11px',
+              fontWeight: 600,
+            }}
+          >
+            Retry Sync
+          </button>
+        </div>
+      )}
 
       {/* Stage 4: Tab-based view switching */}
       {activeView === 'map' ? (
