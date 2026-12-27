@@ -12,7 +12,7 @@
  * the one simplification worth calling out: a future pass could let the
  * dispatcher click the map to place the pin instead of typing lat/lng.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -23,7 +23,14 @@ const INCIDENT_TYPES = [
   { value: 'bridge_collapse', label: '🌉 Bridge Collapse' },
 ];
 
-const ACCEPTED_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
+const CORRIDOR_PRESETS = [
+  { label: 'Chamoli (NH-7)', lat: '30.55060', lng: '79.56600' },
+  { label: 'Umiam (NH-6)', lat: '25.67510', lng: '91.58600' },
+  { label: 'Wayanad (NH-766)', lat: '11.68540', lng: '76.13200' },
+  { label: 'Muzaffarpur (NH-27)', lat: '26.11970', lng: '85.39100' },
+];
+
+const ACCEPTED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
 export function ReportIncidentModal({ mapCenter, onClose }) {
   const [type, setType] = useState('landslide');
@@ -37,15 +44,32 @@ export function ReportIncidentModal({ mapCenter, onClose }) {
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+    };
+  }, [photoPreview]);
+
   function acceptFile(file) {
     if (!file) return;
     if (!ACCEPTED_TYPES.includes(file.type)) {
-      setError('Only .jpg and .png photos are accepted.');
+      setError('Only .jpg, .png, and .webp photos are accepted.');
       return;
     }
     setError(null);
     setPhoto(file);
-    setPhotoPreview(URL.createObjectURL(file));
+    setPhotoPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
   }
 
   function handleDrop(e) {
@@ -126,7 +150,26 @@ export function ReportIncidentModal({ mapCenter, onClose }) {
               <input value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" />
             </div>
           </div>
-          <p className="report-incident-hint">Defaults to the current map centre — adjust to the reported location.</p>
+          <p className="report-incident-hint">Defaults to the current map centre — adjust or pick a hotspot:</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+            {CORRIDOR_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => { setLat(p.lat); setLng(p.lng); }}
+                style={{
+                  fontSize: '11px',
+                  padding: '3px 8px',
+                  borderRadius: '12px',
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  color: '#cbd5e1',
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
 
           <div className="report-incident-field">
             <label>Description</label>
