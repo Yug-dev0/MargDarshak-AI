@@ -111,6 +111,7 @@ export function MapCanvas({ vehicles, incidents, onIncidentClick, onMapReady, on
   const incidentMarkersRef = useRef({});
   const [mapInstance, setMapInstance] = useState(null);
   const [activeRegion, setActiveRegion] = useState('india');
+  const [showWeather, setShowWeather] = useState(true);
 
   // Keep the last resolved target, rather than only the trip ID. This lets a
   // selection retry when its vehicle/route arrives after the trip list while
@@ -410,8 +411,17 @@ export function MapCanvas({ vehicles, incidents, onIncidentClick, onMapReady, on
             {region.label}
           </button>
         ))}
+        <button
+          type="button"
+          aria-pressed={showWeather}
+          className={`map-region-pill${showWeather ? ' active' : ''}`}
+          onClick={() => setShowWeather((v) => !v)}
+          title="Toggle Tactical Weather Overlay"
+        >
+          🌦️ Weather
+        </button>
       </div>
-      {mapInstance && <TacticalWeatherOverlay map={mapInstance} />}
+      {mapInstance && showWeather && <TacticalWeatherOverlay map={mapInstance} />}
     </>
   );
 }
