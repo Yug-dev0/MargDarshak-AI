@@ -40,17 +40,34 @@ const FLOOD_HATCH_LAYER_ID = 'hazard-flood-hatch';
 export function HazardMapOverlay({ map, hazardData, enabled }) {
   const [showLayer, setShowLayer] = useState(true);
   const [minRiskPct, setMinRiskPct] = useState(0);
+  const [activeLevels, setActiveLevels] = useState(() => new Set(['CRITICAL', 'HIGH', 'MODERATE', 'LOW']));
   const popupRef = useRef(null);
   const hoverPopupRef = useRef(null);
   const layersAddedRef = useRef(false);
 
-  // Filter features based on slider threshold
+  const toggleLevel = (level) => {
+    setActiveLevels((prev) => {
+      const next = new Set(prev);
+      if (next.has(level)) {
+        if (next.size > 1) next.delete(level);
+      } else {
+        next.add(level);
+      }
+      return next;
+    });
+  };
+
+  // Filter features based on slider threshold and selected risk levels
   const getFilteredGeoJSON = useCallback(() => {
     if (!hazardData?.features) return { type: 'FeatureCollection', features: [] };
     const threshold = minRiskPct / 100;
-    
+
     const validFeatures = hazardData.features
-      .filter((f) => (f.properties?.composite_score ?? 0) >= threshold)
+      .filter(
+        (f) =>
+          (f.properties?.composite_score ?? 0) >= threshold &&
+          activeLevels.has(f.properties?.risk_level),
+      )
       .map((f) => {
         // MapLibre strict GeoJSON compliance fix
         const coords = f.geometry.coordinates;
@@ -387,18 +404,35 @@ export function HazardMapOverlay({ map, hazardData, enabled }) {
         </div>
       )}
 
-      {/* Legend */}
+      {/* Legend — click any level to toggle visibility */}
       {showLayer && (
         <div className="hazard-legend">
-          {Object.entries(RISK_COLORS).map(([level, color]) => (
-            <div key={level} className="hazard-legend-item">
-              <span
-                className="hazard-legend-swatch"
-                style={{ background: color }}
-              />
-              <span className="hazard-legend-text">{level}</span>
-            </div>
-          ))}
+          {Object.entries(RISK_COLORS).map(([level, color]) => {
+            const isOn = activeLevels.has(level);
+            return (
+              <button
+                key={level}
+                type="button"
+                aria-pressed={isOn}
+                onClick={() => toggleLevel(level)}
+                className="hazard-legend-item"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  opacity: isOn ? 1 : 0.35,
+                  textDecoration: isOn ? 'none' : 'line-through',
+                }}
+                title={`Toggle ${level} cells`}
+              >
+                <span
+                  className="hazard-legend-swatch"
+                  style={{ background: color }}
+                />
+                <span className="hazard-legend-text">{level}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
