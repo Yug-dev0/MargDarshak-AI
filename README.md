@@ -201,18 +201,40 @@ npx expo start
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
+| `GET` | `/health` | Basic liveness probe |
+| `GET` | `/health/ready` | Readiness probe verifying both PostGIS & Govt DB connectivity |
 | `GET` | `/api/v1/map-state` | Active vehicles and open incidents across India |
 | `POST` | `/api/v1/telemetry` | Ingest a live vehicle GPS ping |
+| `GET` | `/api/v1/incidents` | List incidents with optional status & type filters |
 | `POST` | `/api/v1/incident` | Submit a geo-tagged incident report with optional photo |
+| `PATCH` | `/api/v1/incidents/{incident_id}/status` | Update incident resolution status (`open` / `in_progress` / `resolved`) |
 | `POST` | `/api/v1/sms/webhook` | Twilio webhook for compressed offline SMS reports |
 | `GET` | `/api/v1/analytics/hazard-map` | Pan-India H3 hazard polygons & risk scores (GeoJSON) |
 | `POST` | `/api/v1/analytics/evaluate-grid` | Trigger live Open-Meteo + RandomForest grid evaluation |
+| `GET` | `/api/v1/routing/hubs` | Directory of 62 connected Pan-India National Highway hubs |
 | `GET` | `/api/v1/routing/fleet-status` | Active trips, routes, and delay states |
+| `POST` | `/api/v1/routing/trips` | Dispatch a new shipment and compute its initial A\* route |
+| `PATCH` | `/api/v1/routing/trips/{trip_id}/status` | Update trip status (`IN_TRANSIT`, `PENDING`, `COMPLETED`) |
 | `POST` | `/api/v1/routing/calculate-route` | Compute optimal A\* detour avoiding hazards |
 | `GET` | `/api/v1/routing/trip/{trip_id}/alternatives` | Generate Groq AI detour options for a blocked trip |
 | `GET` | `/api/v1/govt/dashboard-summary` | National KPI blocks and district deployment stats |
 | `POST` | `/api/v1/govt/fleet` | Register a government vehicle and sync to operational DB |
 | `WS` | `/ws` | Real-time WebSocket stream for all dashboards |
+
+---
+
+## Testing & Verification
+
+```bash
+# Backend unit & API tests
+cd backend && pytest -v
+
+# Web Command Center lint & production build
+cd web && npm run lint && npm run build
+
+# Government Fleet Manager lint & production build
+cd fleet-manager && npm run lint && npm run build
+```
 
 ---
 
