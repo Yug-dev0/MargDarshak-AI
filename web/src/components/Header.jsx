@@ -15,14 +15,18 @@ export function Header({ vehicleCount, incidentCount, isConnected, fleetData, ac
         </div>
       </div>
 
-      <div className="header-tabs">
+      <div className="header-tabs" role="tablist" aria-label="Dashboard views">
         <button
+          role="tab"
+          aria-selected={activeView === 'map'}
           className={`header-tab ${activeView === 'map' ? 'active' : ''}`}
           onClick={() => onViewChange?.('map')}
         >
           🗺️ Map
         </button>
         <button
+          role="tab"
+          aria-selected={activeView === 'analytics'}
           className={`header-tab ${activeView === 'analytics' ? 'active' : ''}`}
           onClick={() => onViewChange?.('analytics')}
         >

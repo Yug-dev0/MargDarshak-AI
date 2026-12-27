@@ -403,6 +403,7 @@ export function MapCanvas({ vehicles, incidents, onIncidentClick, onMapReady, on
           <button
             key={region.id}
             type="button"
+            aria-pressed={activeRegion === region.id}
             className={`map-region-pill${activeRegion === region.id ? ' active' : ''}`}
             onClick={() => handleRegionSelect(region)}
           >
