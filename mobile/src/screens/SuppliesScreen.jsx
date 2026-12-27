@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, TouchableOpacity,
-  Platform, StatusBar, ActivityIndicator, Alert, Modal
+  Platform, StatusBar, ActivityIndicator, Modal,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -29,6 +29,7 @@ function SkeletonCard() {
 
 export function SuppliesScreen() {
   const [jurisdiction, setJurisdiction] = useState(null);
+  const [liveShipments, setLiveShipments] = useState(null);
   const [loading, setLoading]           = useState(true);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [loadingAi, setLoadingAi]       = useState(false);
@@ -36,29 +37,55 @@ export function SuppliesScreen() {
   const [aiModalVisible, setAiModalVisible] = useState(false);
 
   useEffect(() => {
-    loadJurisdiction();
+    loadData();
   }, []);
 
-  const loadJurisdiction = async () => {
+  const mapCommodityToCat = (ct) => {
+    if (ct === 'MEDICINE') return 'medicines';
+    if (ct === 'FOOD_GRAINS') return 'food';
+    if (ct === 'FUEL') return 'fuel';
+    return 'clothes';
+  };
+
+  const loadData = async () => {
     try {
       const stored = await AsyncStorage.getItem('@jurisdiction');
       if (stored) setJurisdiction(JSON.parse(stored));
+
+      const res = await fetch(`${API_URL}/api/v1/routing/fleet-status`);
+      if (res.ok) {
+        const data = await res.json();
+        const mapped = (data.active_trips || []).map((t) => ({
+          id: t.license_plate || t.vehicle_name || t.trip_id,
+          tripId: t.trip_id,
+          category: mapCommodityToCat(t.commodity_type),
+          status: t.status === 'REROUTED' ? 'REROUTED' : (t.delay_minutes > 0 ? 'DELAYED' : 'ON_TIME'),
+          destination: t.dest_name,
+          origin: t.origin_name,
+          driver: t.organization || t.vehicle_name || 'Fleet Unit',
+          eta: t.estimated_arrival
+            ? new Date(t.estimated_arrival).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '—',
+        }));
+        if (mapped.length > 0) setLiveShipments(mapped);
+      }
     } catch (e) {
-      console.warn('Failed to load jurisdiction', e);
+      console.warn('SuppliesScreen backend load failed, using fallback:', e?.message);
     } finally {
       setLoading(false);
     }
   };
 
   const getDynamicShipments = () => {
+    if (liveShipments && liveShipments.length > 0) return liveShipments;
     if (!jurisdiction) return [];
     const dest = jurisdiction.city || jurisdiction.district || jurisdiction.state;
     const dist = jurisdiction.district || jurisdiction.state;
     return [
-      { id: 'TRK-102', category: 'medicines', status: 'DELAYED',  destination: dest,  origin: 'Delhi',   driver: 'Raju',   eta: '4h 30m' },
-      { id: 'TRK-881', category: 'food',      status: 'ON_TIME',  destination: dist,  origin: 'Kolkata', driver: 'Bikash', eta: '12h 15m' },
-      { id: 'TRK-904', category: 'fuel',      status: 'REROUTED', destination: dest,  origin: 'Haldia',  driver: 'Amit',   eta: '8h 00m' },
-      { id: 'TRK-412', category: 'clothes',   status: 'ON_TIME',  destination: jurisdiction.state, origin: 'Siliguri', driver: 'Tenzing', eta: '3h 45m' },
+      { id: 'TRK-102', category: 'medicines', status: 'DELAYED',  destination: dest,  origin: 'Delhi',   driver: 'NHM Medical', eta: '4h 30m' },
+      { id: 'TRK-881', category: 'food',      status: 'ON_TIME',  destination: dist,  origin: 'Kolkata', driver: 'FCI Logistics', eta: '12h 15m' },
+      { id: 'TRK-904', category: 'fuel',      status: 'REROUTED', destination: dest,  origin: 'Haldia',  driver: 'IOCL Fleet', eta: '8h 00m' },
+      { id: 'TRK-412', category: 'clothes',   status: 'ON_TIME',  destination: jurisdiction.state, origin: 'Siliguri', driver: 'NDRF Relief', eta: '3h 45m' },
     ];
   };
 
@@ -66,16 +93,17 @@ export function SuppliesScreen() {
     !selectedCategory || s.category === selectedCategory
   );
 
-  const handleAskAi = async (truckId) => {
+  const handleAskAi = async (shipment) => {
     setLoadingAi(true);
     setAiResponse('');
     setAiModalVisible(true);
     try {
-      const res = await fetch(`${API_URL}/api/v1/routing/fleet-status/${truckId}/explanation`);
+      const targetId = shipment.tripId || shipment.id;
+      const res = await fetch(`${API_URL}/api/v1/routing/fleet-status/${targetId}/explanation`);
       const data = await res.json();
       setAiResponse(data.explanation || 'No explanation available.');
     } catch {
-      setAiResponse('⚠️ AI service is currently unavailable. The truck is being rerouted due to a reported landslide on NH-27. ETA updated to +2h.');
+      setAiResponse('⚠️ AI service is currently unavailable. The truck is being rerouted along the safe alternate corridor.');
     } finally {
       setLoadingAi(false);
     }
@@ -184,7 +212,7 @@ export function SuppliesScreen() {
                   </View>
                 </View>
 
-                <TouchableOpacity style={styles.aiButton} onPress={() => handleAskAi(shipment.id)} activeOpacity={0.8}>
+                <TouchableOpacity style={styles.aiButton} onPress={() => handleAskAi(shipment)} activeOpacity={0.8}>
                   <Text style={styles.aiButtonText}>✨ Ask AI Status</Text>
                 </TouchableOpacity>
               </View>

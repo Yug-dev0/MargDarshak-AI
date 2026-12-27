@@ -5,11 +5,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, StatusBar, Platform,
-  SafeAreaView, TouchableOpacity, Animated, Dimensions,
+  SafeAreaView, Animated, Dimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FLEET_TRUCKS, REROUTE_TIMELINE, KPI_DATA } from '../services/mockFleet';
 
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8000';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const STATUS_COLOR = {
@@ -81,6 +82,9 @@ const kpiStyles = StyleSheet.create({
 
 export function AnalyticsScreen() {
   const [jurisdiction, setJurisdiction] = useState(null);
+  const [liveKpis, setLiveKpis] = useState(null);
+  const [liveMatrix, setLiveMatrix] = useState(null);
+  const [liveTimeline, setLiveTimeline] = useState(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -94,12 +98,59 @@ export function AnalyticsScreen() {
         Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
       ])
     ).start();
-  }, []);
+
+    Promise.all([
+      fetch(`${API_URL}/api/v1/dashboard/consignment-state`).then((r) => (r.ok ? r.json() : null)),
+      fetch(`${API_URL}/api/v1/dashboard/delay-prediction`).then((r) => (r.ok ? r.json() : null)),
+      fetch(`${API_URL}/api/v1/dashboard/reroute-audit?hours=24`).then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([cs, dp, ra]) => {
+        if (cs || dp || ra) {
+          const totalTrips = cs?.total_active_consignments ?? KPI_DATA.activeTrips;
+          const reroutes = ra?.summary?.total_reroutes ?? KPI_DATA.reroutes;
+          setLiveKpis({
+            activeTrips: totalTrips,
+            runningFleet: cs?.total_running_fleet ?? KPI_DATA.runningFleet,
+            criticalRisks: dp?.summary?.critical_risk ?? KPI_DATA.criticalRisks,
+            reroutes,
+            onTimeRate: totalTrips > 0 ? Math.max(0, Math.round(100 * (1 - reroutes / Math.max(totalTrips, 1)))) : KPI_DATA.onTimeRate,
+          });
+        }
+        if (dp?.predictions?.length) {
+          setLiveMatrix(
+            dp.predictions.slice(0, 8).map((p) => ({
+              id: p.vehicle_name,
+              driverName: `${p.origin} → ${p.destination}`,
+              cargoIcon: p.commodity_type === 'MEDICINE' ? '💊' : p.commodity_type === 'FUEL' ? '⛽' : p.commodity_type === 'FOOD_GRAINS' ? '🌾' : '📦',
+              status: p.status === 'IN_TRANSIT' ? 'ON_ROUTE' : p.status,
+              delayRisk: Math.round((p.delay_probability ?? 0) * 100),
+            })),
+          );
+        }
+        if (ra?.events?.length) {
+          setLiveTimeline(
+            ra.events.slice(0, 6).map((evt) => ({
+              id: evt.log_id,
+              truckId: evt.vehicle_name,
+              timestamp: evt.created_at ? new Date(evt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—',
+              reason: evt.trigger_reason,
+              newRoute: `${evt.origin} → ${evt.destination}`,
+              aiConfidence: 92,
+            })),
+          );
+        }
+      })
+      .catch(() => {});
+  }, [pulseAnim]);
+
+  const kpis = liveKpis || KPI_DATA;
+  const matrixRows = liveMatrix || FLEET_TRUCKS;
+  const timelineRows = liveTimeline || REROUTE_TIMELINE;
 
   const kpiCards = [
-    { icon: '🚚', label: 'Active Trips',    value: KPI_DATA.activeTrips,    unit: 'trips',    sub: `${KPI_DATA.onTimeRate}% on-time rate`, accent: true },
-    { icon: '🛣️', label: 'Running Fleet',   value: KPI_DATA.runningFleet,   unit: 'vehicles', sub: `${KPI_DATA.reroutes} rerouted today` },
-    { icon: '⚠️', label: 'Critical Alerts', value: KPI_DATA.criticalRisks,  unit: 'alerts',   sub: 'AI-detected anomalies', danger: true },
+    { icon: '🚚', label: 'Active Trips',    value: kpis.activeTrips,    unit: 'trips',    sub: `${kpis.onTimeRate}% on-time rate`, accent: true },
+    { icon: '🛣️', label: 'Running Fleet',   value: kpis.runningFleet,   unit: 'vehicles', sub: `${kpis.reroutes} rerouted today` },
+    { icon: '⚠️', label: 'Critical Alerts', value: kpis.criticalRisks,  unit: 'alerts',   sub: 'AI-detected anomalies', danger: true },
   ];
 
   return (
@@ -143,7 +194,7 @@ export function AnalyticsScreen() {
         {/* Delay Matrix */}
         <Text style={[styles.sectionLabel, { marginTop: 24 }]}>AI Delay Risk Matrix</Text>
         <View style={styles.matrixCard}>
-          {FLEET_TRUCKS.map(truck => {
+          {matrixRows.map(truck => {
             const cfg = STATUS_COLOR[truck.status] || STATUS_COLOR.ON_ROUTE;
             return (
               <View key={truck.id} style={styles.matrixRow}>
@@ -171,13 +222,13 @@ export function AnalyticsScreen() {
         {/* Reroute Timeline */}
         <Text style={[styles.sectionLabel, { marginTop: 24 }]}>Reroute Audit Trail</Text>
         <View style={styles.timelineCard}>
-          {REROUTE_TIMELINE.map((event, i) => (
+          {timelineRows.map((event, i) => (
             <View key={event.id} style={styles.timelineItem}>
               <View style={styles.timelineLeft}>
                 <View style={styles.timelineDotOuter}>
                   <View style={styles.timelineDot} />
                 </View>
-                {i < REROUTE_TIMELINE.length - 1 && <View style={styles.timelineLine} />}
+                {i < timelineRows.length - 1 && <View style={styles.timelineLine} />}
               </View>
               <View style={styles.timelineContent}>
                 <View style={styles.timelineHeader}>
