@@ -7,7 +7,7 @@
  * distinguishes trunk haulage from last-mile capability everywhere else in the
  * dashboard.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { registerVehicle } from '../hooks/useGovtDashboard';
 
 const VEHICLE_CLASSES = [
@@ -43,6 +43,14 @@ export function RegisterFleetModal({ onClose, onRegistered }) {
   const [fieldErrors, setFieldErrors] = useState({});
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   function validate() {
     const errs = {};
@@ -113,7 +121,7 @@ export function RegisterFleetModal({ onClose, onRegistered }) {
                 </label>
                 <input
                   id="v-plate" value={form.license_plate} onChange={set('license_plate')}
-                  placeholder="DL-01-X-1234" autoComplete="off"
+                  placeholder="DL-01-X-1234" autoComplete="off" autoFocus
                 />
                 {fieldErrors.license_plate && (
                   <span className="field-error">{fieldErrors.license_plate}</span>
