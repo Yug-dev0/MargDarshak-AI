@@ -527,7 +527,7 @@ function FleetSummaryPanel({ fleetSummary }) {
     );
   }
 
-  const { totals, fleet_by_type, commodity_trips } = fleetSummary;
+  const { totals, fleet_by_type } = fleetSummary;
 
   return (
     <section className="ops-panel" id="panel-fleet-summary">

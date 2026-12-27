@@ -11,7 +11,6 @@ import { useCallback, useState, useMemo } from 'react';
 import './index.css';
 import { Header } from './components/Header';
 import { MapCanvas } from './components/MapCanvas';
-import { IncidentPanel } from './components/IncidentPanel';
 import { HazardMapOverlay } from './components/HazardMapOverlay';
 import { HazardRouteColorizer } from './components/HazardRouteColorizer';
 import { AlertBanner } from './components/AlertBanner';
@@ -27,7 +26,7 @@ import { useFleetStatus } from './hooks/useFleetStatus';
 import { useOSRMRoutes } from './hooks/useOSRMRoutes';
 
 function App() {
-  const { vehicles, setVehicles, incidents, setIncidents, loading, error, refetch: refetchMap } = useMapState();
+  const { vehicles, setVehicles, incidents, setIncidents, loading, refetch: refetchMap } = useMapState();
   const [mapInstance, setMapInstance] = useState(null);
   const [riskUpdate, setRiskUpdate] = useState(null);
   const [selectedTripId, setSelectedTripId] = useState(null);

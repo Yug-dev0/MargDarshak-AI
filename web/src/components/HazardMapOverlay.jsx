@@ -30,13 +30,6 @@ const RISK_STROKES = {
   LOW: '#087208',
 };
 
-const RISK_OPACITY = {
-  CRITICAL: 0.55,
-  HIGH: 0.45,
-  MODERATE: 0.35,
-  LOW: 0.25,
-};
-
 const SOURCE_ID = 'hazard-hexagons';
 const FILL_LAYER_ID = 'hazard-fill';
 const LINE_LAYER_ID = 'hazard-line';
@@ -95,7 +88,7 @@ export function HazardMapOverlay({ map, hazardData, enabled }) {
           if (map.getLayer(FILL_LAYER_ID)) map.removeLayer(FILL_LAYER_ID);
           if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
           layersAddedRef.current = false;
-        } catch (e) { /* ignore */ }
+        } catch { /* ignore */ }
       }
       return;
     }

@@ -38,25 +38,6 @@ function timeAgo(dateStr) {
   return `${Math.floor(mins / 60)}h ago`;
 }
 
-function pointInRing(point, ring) {
-  const [px, py] = point;
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-function pointInGeometry(point, geometry) {
-  if (!geometry) return false;
-  if (geometry.type === 'Polygon') return geometry.coordinates.some(ring => pointInRing(point, ring));
-  if (geometry.type === 'MultiPolygon') return geometry.coordinates.some(poly => poly.some(ring => pointInRing(point, ring)));
-  return false;
-}
-
 export function FleetSideDrawer({
   fleetData,
   loading,

@@ -37,29 +37,12 @@ const CASING_COLORS = {
   CLEAR:    '#1d4ed8',
 };
 
-/**
- * Cheap 2D ray-casting point-in-polygon test.
- */
-function pointInRing(point, ring) {
-  const [px, py] = point;
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    const intersect =
-      yi > py !== yj > py &&
-      px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
 function pointInGeometry(point, geometry) {
   if (!geometry) return false;
   try {
     const pt = turf.point(point);
     return turf.booleanIntersects(pt, geometry);
-  } catch (e) {
+  } catch {
     return false;
   }
 }
@@ -145,21 +128,24 @@ export function HazardRouteColorizer({ map, fleetData, hazardData, selectedTripI
   useEffect(() => {
     if (!map) return;
 
+    const layerIds = layerIdsRef.current;
+    const sourceIds = sourceIdsRef.current;
+
     // Clean up previous layers + markers
-    for (const id of layerIdsRef.current) {
-      try { if (map.getLayer(id)) map.removeLayer(id); } catch (_) {}
+    for (const id of layerIds) {
+      try { if (map.getLayer(id)) map.removeLayer(id); } catch {}
     }
-    for (const id of sourceIdsRef.current) {
-      try { if (map.getSource(id)) map.removeSource(id); } catch (_) {}
+    for (const id of sourceIds) {
+      try { if (map.getSource(id)) map.removeSource(id); } catch {}
     }
-    layerIdsRef.current.clear();
-    sourceIdsRef.current.clear();
-    for (const mk of markersRef.current) { try { mk.remove(); } catch (_) {} }
+    layerIds.clear();
+    sourceIds.clear();
+    for (const mk of markersRef.current) { try { mk.remove(); } catch {} }
     markersRef.current = [];
 
     const cleanupListeners = () => {
       activeListenersRef.current.forEach(({ layerId, type, fn }) => {
-        try { map.off(type, layerId, fn); } catch (e) {}
+        try { map.off(type, layerId, fn); } catch {}
       });
       activeListenersRef.current = [];
       if (hoverPopupRef.current) hoverPopupRef.current.remove();
@@ -384,15 +370,15 @@ export function HazardRouteColorizer({ map, fleetData, hazardData, selectedTripI
     tryRender();
 
     return () => {
-      for (const id of layerIdsRef.current) {
-        try { if (map.getLayer(id)) map.removeLayer(id); } catch (_) {}
+      for (const id of layerIds) {
+        try { if (map.getLayer(id)) map.removeLayer(id); } catch {}
       }
-      for (const id of sourceIdsRef.current) {
-        try { if (map.getSource(id)) map.removeSource(id); } catch (_) {}
+      for (const id of sourceIds) {
+        try { if (map.getSource(id)) map.removeSource(id); } catch {}
       }
-      layerIdsRef.current.clear();
-      sourceIdsRef.current.clear();
-      for (const mk of markersRef.current) { try { mk.remove(); } catch (_) {} }
+      layerIds.clear();
+      sourceIds.clear();
+      for (const mk of markersRef.current) { try { mk.remove(); } catch {} }
       markersRef.current = [];
     };
   }, [map, fleetData, hazardFeatures, selectedTripId]);

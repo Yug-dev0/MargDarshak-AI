@@ -115,7 +115,7 @@ export function FleetRouteViewer({ map, fleetData, selectedTripId }) {
 
     const cleanupListeners = () => {
       activeListenersRef.current.forEach(({ layerId, type, fn }) => {
-        try { map.off(type, layerId, fn); } catch (e) {}
+        try { map.off(type, layerId, fn); } catch {}
       });
       activeListenersRef.current = [];
       if (hoverPopupRef.current) hoverPopupRef.current.remove();
