@@ -12,6 +12,18 @@ export default defineConfig({
     // node_modules, where the relative worker path resolves.
     exclude: ['maplibre-gl'],
   },
+  build: {
+    chunkSizeWarningLimit: 1000,
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/maplibre-gl')) return 'vendor-maplibre';
+          if (id.includes('node_modules/@turf')) return 'vendor-turf';
+          if (id.includes('node_modules/react')) return 'vendor-react';
+        },
+      },
+    },
+  },
   server: {
     // Proxy /api and WebSocket /ws requests to the FastAPI backend.
     // This means all requests from the browser stay on the same origin
