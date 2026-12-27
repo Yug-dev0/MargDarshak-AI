@@ -97,8 +97,7 @@ class RedshiftStack(Stack):
             self, "AnalyticsNamespace",
             namespace_name="margdarshak-analytics",
             db_name="margdarshak_warehouse",
-            admin_username="admin",
-            admin_user_password="MargDarshak_Secure_2026!",  # Use Secrets Manager in production
+            manage_admin_password=True,
             default_iam_role_arn=self.redshift_role.role_arn,
             iam_roles=[self.redshift_role.role_arn],
             log_exports=["userlog", "connectionlog"],

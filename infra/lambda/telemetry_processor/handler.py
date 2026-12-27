@@ -16,10 +16,6 @@ import boto3
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-# AWS clients
-redshift_data = boto3.client("redshift-data")
-sns_client = boto3.client("sns")
-
 # Environment
 REDSHIFT_WORKGROUP = os.environ.get("REDSHIFT_WORKGROUP", "margdarshak-analytics")
 REDSHIFT_DATABASE = os.environ.get("REDSHIFT_DATABASE", "margdarshak_warehouse")
@@ -27,12 +23,31 @@ SNS_TOPIC_ARN = os.environ.get("SNS_CRITICAL_TOPIC_ARN", "")
 SPEED_THRESHOLD = float(os.environ.get("ALERT_THRESHOLD_SPEED_KMH", "5"))
 DEVIATION_THRESHOLD = float(os.environ.get("ALERT_THRESHOLD_DEVIATION_KM", "2.0"))
 
+_redshift_data = None
+_sns_client = None
+
+
+def _get_redshift_client():
+    global _redshift_data
+    if _redshift_data is None:
+        _redshift_data = boto3.client("redshift-data")
+    return _redshift_data
+
+
+def _get_sns_client():
+    global _sns_client
+    if _sns_client is None:
+        _sns_client = boto3.client("sns")
+    return _sns_client
+
 
 def lambda_handler(event, context):
     """Process a batch of Kinesis records containing GPS telemetry."""
     records = event.get("Records", [])
     processed = 0
     alerts_sent = 0
+    redshift_data = _get_redshift_client()
+    sns_client = _get_sns_client()
 
     for record in records:
         try:
@@ -41,26 +56,33 @@ def lambda_handler(event, context):
             data = json.loads(payload)
 
             vehicle_id = data.get("vehicle_id")
-            lat = data.get("lat")
-            lng = data.get("lng")
-            speed = data.get("speed", 0)
+            raw_lat = data.get("lat")
+            raw_lng = data.get("lng")
+            raw_speed = data.get("speed", 0)
             timestamp = data.get("timestamp", datetime.now(timezone.utc).isoformat())
-            commodity_type = data.get("commodity_type", "GENERAL")
-            origin_state = data.get("origin_state", "Unknown")
+            commodity_type = str(data.get("commodity_type", "GENERAL"))[:32]
+            origin_state = str(data.get("origin_state", "Unknown"))[:64]
 
-            if not vehicle_id or lat is None or lng is None:
+            if not vehicle_id or raw_lat is None or raw_lng is None:
                 logger.warning("Skipping record with missing fields: %s", data)
                 continue
 
-            # ── 1. Insert into Redshift ────────────────────────────────────
-            sql = f"""
+            lat = float(raw_lat)
+            lng = float(raw_lng)
+            speed = float(raw_speed)
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+                logger.warning("Skipping out-of-bounds telemetry for %s", vehicle_id)
+                continue
+
+            # ── 1. Parameterized insert into Redshift via Data API ─────────
+            sql = """
                 INSERT INTO telemetry_stream (
                     vehicle_id, latitude, longitude, speed_kmh,
                     timestamp, commodity_type, origin_state
                 )
                 VALUES (
-                    '{vehicle_id}', {lat}, {lng}, {speed},
-                    '{timestamp}', '{commodity_type}', '{origin_state}'
+                    :vehicle_id, :latitude, :longitude, :speed_kmh,
+                    :event_ts, :commodity_type, :origin_state
                 );
             """
 
@@ -68,6 +90,15 @@ def lambda_handler(event, context):
                 WorkgroupName=REDSHIFT_WORKGROUP,
                 Database=REDSHIFT_DATABASE,
                 Sql=sql,
+                Parameters=[
+                    {"name": "vehicle_id", "value": str(vehicle_id)},
+                    {"name": "latitude", "value": str(lat)},
+                    {"name": "longitude", "value": str(lng)},
+                    {"name": "speed_kmh", "value": str(speed)},
+                    {"name": "event_ts", "value": str(timestamp)},
+                    {"name": "commodity_type", "value": commodity_type},
+                    {"name": "origin_state", "value": origin_state},
+                ],
             )
 
             # ── 2. Check for critical alert conditions ─────────────────────

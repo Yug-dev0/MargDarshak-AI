@@ -76,7 +76,7 @@ class StepFunctionStack(Stack):
             memory_size=256,
             role=processor_role,
             environment={
-                "DATABASE_URL": "postgresql://margdarshak:margdarshak_secret@margdarshak-db.cluster.ap-south-1.rds.amazonaws.com:5432/margdarshak_ai",
+                "DB_SECRET_ARN": self.node.try_get_context("db_secret_arn") or "",
                 "SYNC_QUEUE_URL": self.sync_queue.queue_url,
             },
             log_retention=logs.RetentionDays.TWO_WEEKS,
