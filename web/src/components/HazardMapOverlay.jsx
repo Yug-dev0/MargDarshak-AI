@@ -91,7 +91,7 @@ export function HazardMapOverlay({ map, hazardData, enabled }) {
       type: 'FeatureCollection',
       features: validFeatures,
     };
-  }, [hazardData, minRiskPct]);
+  }, [hazardData, minRiskPct, activeLevels]);
 
   // Add/update source and layers on the map
   useEffect(() => {
