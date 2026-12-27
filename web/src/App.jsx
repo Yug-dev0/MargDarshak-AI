@@ -148,6 +148,23 @@ function App() {
     }
   }, [triggerReroute]);
 
+  const handleHaltTrip = useCallback(async (tripId) => {
+    try {
+      const apiBase = import.meta.env.VITE_API_URL || '';
+      const res = await fetch(`${apiBase}/api/v1/routing/trips/${tripId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'PENDING' }),
+      });
+      if (res.ok) {
+        refetchFleet();
+        setSelectedTripId(null);
+      }
+    } catch (err) {
+      console.error('[App] Halt trip error:', err);
+    }
+  }, [refetchFleet]);
+
   // Find the currently selected trip
   const selectedTrip = useMemo(() => {
     if (!fleetData?.active_trips || !selectedTripId) return null;
@@ -287,7 +304,7 @@ function App() {
                 trip={selectedTrip}
                 onAccept={handleAcceptRoute}
                 onIgnore={() => setSelectedTripId(null)}
-                onHalt={() => {}}
+                onHalt={handleHaltTrip}
               />
             )}
           </div>

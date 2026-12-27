@@ -49,6 +49,7 @@ export function RouteIntelligencePanel({ trip, onAccept, onIgnore, onHalt }) {
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [alternatives, setAlternatives] = useState([]);
+  const [selectedAltId, setSelectedAltId] = useState(null);
   const [loadedTripId, setLoadedTripId] = useState(null);
   const dragStartPos = useRef({ x: 0, y: 0 });
 
@@ -67,7 +68,9 @@ export function RouteIntelligencePanel({ trip, onAccept, onIgnore, onHalt }) {
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((data) => {
         if (isMounted) {
-          setAlternatives(data.alternatives || []);
+          const alts = data.alternatives || [];
+          setAlternatives(alts);
+          setSelectedAltId(alts[0]?.id ?? null);
           setLoadedTripId(tripId);
         }
       })
@@ -207,12 +210,18 @@ export function RouteIntelligencePanel({ trip, onAccept, onIgnore, onHalt }) {
           const timeDelta = alt.extraTime;
           const timeStr = timeDelta > 0 ? `+${timeDelta}m` : `${Math.abs(timeDelta)}m faster`;
           const timeColor = timeDelta <= 0 ? '#22c55e' : timeDelta < 30 ? '#f59e0b' : '#ef4444';
+          const isChosen = selectedAltId ? alt.id === selectedAltId : i === 0;
 
           return (
             <div
               key={alt.id}
-              className={`ri-route-card ${i === 0 ? 'recommended' : ''}`}
-              style={{ borderColor: i === 0 ? quality.color : 'var(--border)', background: i === 0 ? quality.bg : '' }}
+              className={`ri-route-card ${isChosen ? 'recommended' : ''}`}
+              style={{
+                borderColor: isChosen ? quality.color : 'var(--border)',
+                background: isChosen ? quality.bg : '',
+                cursor: 'pointer',
+              }}
+              onClick={() => setSelectedAltId(alt.id)}
             >
               {i === 0 && (
                 <div className="ri-recommended-badge" style={{ background: quality.color }}>
@@ -233,11 +242,14 @@ export function RouteIntelligencePanel({ trip, onAccept, onIgnore, onHalt }) {
                   <HazardBar score={alt.hazardScore} />
                 </div>
               </div>
-              {i === 0 && (
+              {isChosen && (
                 <button
                   className="ri-accept-btn"
                   style={{ background: quality.color }}
-                  onClick={() => onAccept?.(trip.trip_id, alt.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAccept?.(trip.trip_id, alt.id);
+                  }}
                 >
                   ✓ Accept This Route
                 </button>
