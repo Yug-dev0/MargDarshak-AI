@@ -101,6 +101,16 @@ function App() {
         );
         break;
       }
+      case 'incident_image_synced': {
+        const { readable_id, image_url } = message.data;
+        setIncidents((prev) =>
+          prev.map((inc) =>
+            inc.readable_id === readable_id ? { ...inc, image_url } : inc,
+          ),
+        );
+        refetchMap();
+        break;
+      }
       case 'driver_sms_alert': {
         setDriverSmsToast(message.data);
         setTimeout(() => setDriverSmsToast(null), 8000);
