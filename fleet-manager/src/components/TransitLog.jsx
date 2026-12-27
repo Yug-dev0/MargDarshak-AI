@@ -85,6 +85,15 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
   const [expanded, setExpanded] = useState(() => new Set());
   const [query, setQuery] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
+  const [sortBy, setSortBy] = useState({ key: null, dir: 'desc' });
+
+  const toggleSort = (key) => {
+    setSortBy((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
+        : { key, dir: 'desc' },
+    );
+  };
 
   const toggle = (id) => {
     setExpanded((prev) => {
@@ -97,14 +106,24 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
   const vehicles = useMemo(() => {
     const raw = log?.vehicles ?? [];
     const q = query.trim().toLowerCase();
-    return raw.filter((v) => {
+    const filtered = raw.filter((v) => {
       if (classFilter !== 'ALL' && v.vehicle_class !== classFilter) return false;
       if (!q) return true;
       return `${v.vid} ${v.origin || ''} ${v.destination || ''} ${v.target_district || ''} ${v.organization || ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [log?.vehicles, query, classFilter]);
+    if (!sortBy.key) return filtered;
+    const factor = sortBy.dir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const av = a[sortBy.key];
+      const bv = b[sortBy.key];
+      if (typeof av === 'number' || typeof bv === 'number') {
+        return ((Number(av) || 0) - (Number(bv) || 0)) * factor;
+      }
+      return String(av ?? '').localeCompare(String(bv ?? '')) * factor;
+    });
+  }, [log?.vehicles, query, classFilter, sortBy]);
 
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -209,18 +228,26 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
           <thead>
             <tr>
               <th style={{ width: 22 }} aria-label="Expand" />
-              <th>Vehicle No.</th>
+              <th style={{ cursor: 'pointer' }} onClick={() => toggleSort('vid')}>
+                Vehicle No.{sortBy.key === 'vid' ? (sortBy.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+              </th>
               <th>Class</th>
               <th>Commodity</th>
               <th>Priority</th>
               <th>Route</th>
               <th>District</th>
-              <th className="num">Cap. (t)</th>
+              <th className="num" style={{ cursor: 'pointer' }} onClick={() => toggleSort('cargo_capacity_tons')}>
+                Cap. (t){sortBy.key === 'cargo_capacity_tons' ? (sortBy.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+              </th>
               <th>Status</th>
               <th>Current Position</th>
               <th>ETA</th>
-              <th className="num">Reroutes</th>
-              <th className="num">Delay</th>
+              <th className="num" style={{ cursor: 'pointer' }} onClick={() => toggleSort('reroute_count')}>
+                Reroutes{sortBy.key === 'reroute_count' ? (sortBy.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+              </th>
+              <th className="num" style={{ cursor: 'pointer' }} onClick={() => toggleSort('total_delay_minutes')}>
+                Delay{sortBy.key === 'total_delay_minutes' ? (sortBy.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+              </th>
               <th>Handover</th>
             </tr>
           </thead>
@@ -240,7 +267,15 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
                 <tr
                   key={v.vehicle_id}
                   className={`transit-row${justChanged ? ' just-changed' : ''}`}
+                  tabIndex={0}
+                  aria-expanded={open}
                   onClick={() => toggle(v.vehicle_id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggle(v.vehicle_id);
+                    }
+                  }}
                 >
                   <td className="expander">{open ? '▾' : '▸'}</td>
                   <td className="mono">{v.vid}</td>
