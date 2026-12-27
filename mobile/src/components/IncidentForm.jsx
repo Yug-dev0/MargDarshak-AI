@@ -12,7 +12,6 @@ import {
   TouchableOpacity,
   Modal,
   FlatList,
-  ScrollView,
 } from 'react-native';
 
 const INCIDENT_TYPES = [
@@ -49,12 +48,22 @@ export function IncidentForm({
 
   const STATES = [
     { label: 'Assam', value: 'Assam' },
+    { label: 'Uttarakhand', value: 'Uttarakhand' },
+    { label: 'Himachal Pradesh', value: 'Himachal Pradesh' },
+    { label: 'Jammu and Kashmir', value: 'Jammu and Kashmir' },
+    { label: 'Kerala', value: 'Kerala' },
+    { label: 'Maharashtra', value: 'Maharashtra' },
+    { label: 'Bihar', value: 'Bihar' },
+    { label: 'Odisha', value: 'Odisha' },
+    { label: 'West Bengal', value: 'West Bengal' },
+    { label: 'Sikkim', value: 'Sikkim' },
     { label: 'Meghalaya', value: 'Meghalaya' },
     { label: 'Manipur', value: 'Manipur' },
     { label: 'Nagaland', value: 'Nagaland' },
     { label: 'Arunachal Pradesh', value: 'Arunachal Pradesh' },
     { label: 'Tripura', value: 'Tripura' },
     { label: 'Mizoram', value: 'Mizoram' },
+    { label: 'Delhi NCR', value: 'Delhi' },
   ];
 
   const selectedLabel =
@@ -244,7 +253,13 @@ export function IncidentForm({
               placeholderTextColor="#6B7280"
               keyboardType="numeric"
               value={location ? String(location.lat) : ''}
-              onChangeText={(val) => onLocationChange({ ...location, lat: parseFloat(val) || 0 })}
+              onChangeText={(val) => {
+                const parsed = parseFloat(val);
+                onLocationChange({
+                  lng: location?.lng ?? 91.7362,
+                  lat: Number.isFinite(parsed) ? parsed : 0,
+                });
+              }}
             />
           </View>
           <View style={styles.coordInputWrapper}>
@@ -255,7 +270,13 @@ export function IncidentForm({
               placeholderTextColor="#6B7280"
               keyboardType="numeric"
               value={location ? String(location.lng) : ''}
-              onChangeText={(val) => onLocationChange({ ...location, lng: parseFloat(val) || 0 })}
+              onChangeText={(val) => {
+                const parsed = parseFloat(val);
+                onLocationChange({
+                  lat: location?.lat ?? 26.1445,
+                  lng: Number.isFinite(parsed) ? parsed : 0,
+                });
+              }}
             />
           </View>
         </View>
