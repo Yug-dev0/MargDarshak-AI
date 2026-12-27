@@ -30,7 +30,42 @@ export function MapScreen() {
   const [fetchingAi, setFetchingAi] = useState(false);
   const mapRef = useRef(null);
   const bottomSheetRef = useRef(null);
-  const { trucks, loading, error } = useFleetTracking();
+  const { trucks, loading, error, refetch } = useFleetTracking();
+
+  const handleDeployShipment = async (data) => {
+    const commodityMap = {
+      'GENERAL': 'GENERAL',
+      'GENERAL GOODS': 'GENERAL',
+      'MEDICINE': 'MEDICINE',
+      'MEDICAL SUPPLIES': 'MEDICINE',
+      'FOOD_GRAINS': 'FOOD_GRAINS',
+      'FOOD GRAINS': 'FOOD_GRAINS',
+      'FUEL': 'FUEL',
+    };
+    const commodity = commodityMap[(data.commodity || '').trim().toUpperCase()] || 'GENERAL';
+    try {
+      const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8000';
+      const res = await fetch(`${API_URL}/api/v1/routing/trips`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin_name: data.origin.trim(),
+          dest_name: data.destination.trim(),
+          commodity_type: commodity,
+          priority_level: data.priority || 'STANDARD',
+          license_plate: data.truckId.trim().toUpperCase(),
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || `Failed (${res.status})`);
+      }
+      await refetch();
+      alert(`Shipment ${data.truckId.toUpperCase()} dispatched!`);
+    } catch (err) {
+      alert(`Unable to deploy shipment: ${err.message}`);
+    }
+  };
 
   const fetchAiAlternatives = async (tripId) => {
     setFetchingAi(true);
@@ -368,13 +403,10 @@ export function MapScreen() {
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
 
-      <AddShipmentModal 
-        visible={isAddModalOpen} 
+      <AddShipmentModal
+        visible={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        onSubmit={(data) => {
-          console.log('New shipment from mobile:', data);
-          alert('Shipment ' + data.truckId + ' deployed to ' + data.destination + ' successfully! (Demo)');
-        }}
+        onSubmit={handleDeployShipment}
       />
     </View>
   );
