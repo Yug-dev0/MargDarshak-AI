@@ -226,6 +226,11 @@ function App() {
             onIncidentFlyTo={handleFlyTo}
             mapCenter={mapInstance ? mapInstance.getCenter() : null}
             hazardData={hazardData}
+            onShipmentCreated={(created) => {
+              refetchFleet();
+              refetchMap();
+              if (created?.trip_id) setSelectedTripId(created.trip_id);
+            }}
           />
 
           {/* CENTER: Full map with 3D perspective */}

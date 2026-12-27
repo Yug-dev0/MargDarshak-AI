@@ -47,6 +47,7 @@ export function FleetSideDrawer({
   onIncidentFlyTo,
   mapCenter,
   hazardData,
+  onShipmentCreated,
 }) {
   const [search, setSearch] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -127,13 +128,11 @@ export function FleetSideDrawer({
         + Add Shipment
       </button>
 
-      <AddShipmentModal 
-        isOpen={isAddModalOpen} 
-        onClose={() => setIsAddModalOpen(false)} 
-        onSubmit={(data) => {
-          console.log('New shipment:', data);
-          // Demo alert (in reality this would hit the API)
-          alert('Shipment ' + data.truckId + ' deployed to ' + data.destination + ' successfully! (Demo)');
+      <AddShipmentModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        onCreated={(created) => {
+          onShipmentCreated?.(created);
         }}
       />
 
