@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 
 /**
  * RouteIntelligencePanel — Uber-style smart route suggestions
@@ -28,12 +28,6 @@ const ROUTE_QUALITY = {
   LAST_RESORT: { label: 'Last Resort', color: '#ef4444', bg: 'rgba(239,68,68,0.1)' },
 };
 
-function formatMinutes(mins) {
-  if (!mins) return '—';
-  if (mins < 60) return `${mins}m`;
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
-}
-
 function HazardBar({ score }) {
   const pct = Math.round((score || 0) * 100);
   let color = '#22c55e';
@@ -48,11 +42,47 @@ function HazardBar({ score }) {
   );
 }
 
+const API_BASE = import.meta.env.VITE_API_URL || '';
+
 export function RouteIntelligencePanel({ trip, onAccept, onIgnore, onHalt }) {
   const [isMinimized, setIsMinimized] = useState(false);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [alternatives, setAlternatives] = useState([]);
+  const [loadedTripId, setLoadedTripId] = useState(null);
   const dragStartPos = useRef({ x: 0, y: 0 });
+
+  const tripId = trip?.trip_id;
+  const loading = Boolean(tripId) && loadedTripId !== tripId;
+
+  useEffect(() => {
+    if (!tripId) return;
+
+    let isMounted = true;
+    const controller = new AbortController();
+
+    fetch(`${API_BASE}/api/v1/routing/trip/${tripId}/alternatives`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data) => {
+        if (isMounted) {
+          setAlternatives(data.alternatives || []);
+          setLoadedTripId(tripId);
+        }
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          console.error('Error fetching LLM alternatives:', err);
+          if (isMounted) setLoadedTripId(tripId);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [tripId]);
 
   const handlePointerDown = (e) => {
     setIsDragging(true);
@@ -80,40 +110,8 @@ export function RouteIntelligencePanel({ trip, onAccept, onIgnore, onHalt }) {
   if (!trip) return null;
 
   const isRerouted = trip.status === 'REROUTED';
-  const isEmergencyHalt = false; // Would come from backend in full impl
-
-  // Build synthetic alternative routes based on trip data
-  // In production these come from /api/v1/routing/alternatives
-  const blockReason = BLOCKAGE_REASONS.LANDSLIDE; // would be from trip.blockage_reason
-
+  const blockReason = BLOCKAGE_REASONS.LANDSLIDE;
   const currentDelay = trip.delay_minutes || 0;
-
-  const [alternatives, setAlternatives] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!trip?.trip_id) return;
-    
-    let isMounted = true;
-    setLoading(true);
-    
-    const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-    
-    fetch(`${API_BASE}/api/v1/routing/trip/${trip.trip_id}/alternatives`)
-      .then(res => res.json())
-      .then(data => {
-        if (isMounted && data.alternatives) {
-          setAlternatives(data.alternatives);
-          setLoading(false);
-        }
-      })
-      .catch(err => {
-        console.error("Error fetching LLM alternatives:", err);
-        if (isMounted) setLoading(false);
-      });
-      
-    return () => { isMounted = false; };
-  }, [trip?.trip_id]);
 
   return (
     <div 
