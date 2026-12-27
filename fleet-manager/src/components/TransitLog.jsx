@@ -9,7 +9,7 @@
  * Rows that changed in the last few seconds are marked, so an operator can see
  * what just moved instead of watching numbers change silently.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 const STATUS_STYLE = {
   IN_TRANSIT: { bg: '#DBEAFE', fg: '#1E40AF', label: 'IN TRANSIT' },
@@ -72,8 +72,19 @@ function TransitionList({ transitions }) {
   );
 }
 
+const VEHICLE_CLASSES = [
+  { value: 'ALL', label: 'All Classes' },
+  { value: 'HEAVY_TRUCK', label: 'Heavy Truck' },
+  { value: 'PICKUP_4X4', label: '4x4 Pickup' },
+  { value: 'AMBULANCE', label: 'Ambulance' },
+  { value: 'NDRF_BOAT', label: 'NDRF Boat' },
+  { value: 'UTILITY', label: 'Utility' },
+];
+
 export function TransitLog({ log, loading, error, live, recentIds }) {
   const [expanded, setExpanded] = useState(() => new Set());
+  const [query, setQuery] = useState('');
+  const [classFilter, setClassFilter] = useState('ALL');
 
   const toggle = (id) => {
     setExpanded((prev) => {
@@ -83,7 +94,17 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
     });
   };
 
-  const vehicles = log?.vehicles ?? [];
+  const vehicles = useMemo(() => {
+    const raw = log?.vehicles ?? [];
+    const q = query.trim().toLowerCase();
+    return raw.filter((v) => {
+      if (classFilter !== 'ALL' && v.vehicle_class !== classFilter) return false;
+      if (!q) return true;
+      return `${v.vid} ${v.origin || ''} ${v.destination || ''} ${v.target_district || ''} ${v.organization || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [log?.vehicles, query, classFilter]);
 
   return (
     <div className="panel transit-panel">
@@ -105,11 +126,43 @@ export function TransitLog({ log, loading, error, live, recentIds }) {
       )}
       {error && <div className="transit-warn">Could not load transit log — {error}</div>}
 
-      <div className="transit-totals">
-        <span><strong>{log?.vehicle_count ?? 0}</strong> vehicles in transit</span>
-        <span><strong>{log?.total_reroutes ?? 0}</strong> reroutes</span>
-        <span><strong>{log?.total_delay_minutes ?? 0}</strong> min cumulative delay</span>
-        {loading && <span className="govt-hint">refreshing…</span>}
+      <div className="transit-totals" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <span><strong>{vehicles.length}</strong>{vehicles.length !== (log?.vehicle_count ?? 0) ? ` / ${log?.vehicle_count ?? 0}` : ''} vehicles in transit</span>
+          <span><strong>{log?.total_reroutes ?? 0}</strong> reroutes</span>
+          <span><strong>{log?.total_delay_minutes ?? 0}</strong> min cumulative delay</span>
+          {loading && <span className="govt-hint">refreshing…</span>}
+        </div>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search plate, route, district…"
+            aria-label="Search transit log"
+            style={{
+              padding: '3px 8px',
+              fontSize: '12px',
+              border: '1px solid var(--border-strong)',
+              minWidth: '185px',
+            }}
+          />
+          <select
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value)}
+            aria-label="Filter by vehicle class"
+            style={{
+              padding: '3px 6px',
+              fontSize: '12px',
+              border: '1px solid var(--border-strong)',
+              background: '#fff',
+            }}
+          >
+            {VEHICLE_CLASSES.map((c) => (
+              <option key={c.value} value={c.value}>{c.label}</option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="transit-scroll">
