@@ -12,7 +12,6 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
   ScrollView,
   Platform,
   StatusBar,
@@ -22,8 +21,6 @@ import { TruckMarker } from '../components/TruckMarker';
 import BottomSheet from '../components/BottomSheet';
 import { AddShipmentModal } from '../components/AddShipmentModal';
 import { useFleetTracking } from '../hooks/useFleetTracking';
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export function MapScreen() {
   const [selectedTruck, setSelectedTruck] = useState(null);
@@ -82,8 +79,24 @@ export function MapScreen() {
     }
   }, []);
 
-  const handleAcceptReroute = useCallback((truckId) => {
-    setRerouteAccepted(prev => ({ ...prev, [truckId]: true }));
+  const handleAcceptReroute = useCallback(async (truck) => {
+    const key = truck.id;
+    setRerouteAccepted((prev) => ({ ...prev, [key]: true }));
+    if (!truck.tripId) return;
+    try {
+      const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8000';
+      await fetch(`${API_URL}/api/v1/routing/calculate-route`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trip_id: truck.tripId,
+          avoid_hazards: true,
+          max_hazard_tolerance: 0.6,
+        }),
+      });
+    } catch (err) {
+      console.warn('[MapScreen] Reroute confirmation failed:', err?.message);
+    }
   }, []);
 
   // Real delay minutes, not the fabricated 0-100 risk score this replaced.
@@ -262,9 +275,9 @@ export function MapScreen() {
                     onPress={() => {
                       if (!rerouteAccepted[liveSelectedTruck.id]) {
                         if (!aiAlternatives) {
-                          fetchAiAlternatives(liveSelectedTruck.id);
+                          fetchAiAlternatives(liveSelectedTruck.tripId || liveSelectedTruck.id);
                         } else {
-                          handleAcceptReroute(liveSelectedTruck.id);
+                          handleAcceptReroute(liveSelectedTruck);
                         }
                       }
                     }}
@@ -274,35 +287,40 @@ export function MapScreen() {
                     <Text style={styles.rerouteBtnText}>
                       {rerouteAccepted[liveSelectedTruck.id]
                         ? '✓ Reroute Accepted'
-                        : fetchingAi 
-                          ? 'MargDarshak.ai is analyzing...' 
-                          : aiAlternatives 
-                            ? '✓ Accept Selected AI Route' 
+                        : fetchingAi
+                          ? 'MargDarshak AI is analyzing...'
+                          : aiAlternatives
+                            ? '✓ Accept Selected AI Route'
                             : '🧠 View AI Alternatives'}
                     </Text>
                   </TouchableOpacity>
 
                   {aiAlternatives && aiAlternatives.map((alt, idx) => (
-                    <View key={idx} style={{ 
-                      backgroundColor: '#2a2a2d', 
-                      padding: 14, 
-                      borderRadius: 12, 
-                      marginBottom: 10, 
-                      borderWidth: 1, 
-                      borderColor: idx === 0 ? '#10b981' : '#3f3f46' 
+                    <View key={alt.id || idx} style={{
+                      backgroundColor: '#2a2a2d',
+                      padding: 14,
+                      borderRadius: 12,
+                      marginBottom: 10,
+                      borderWidth: 1,
+                      borderColor: idx === 0 ? '#10b981' : '#3f3f46',
                     }}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-                        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>
-                          Option {idx + 1} {idx === 0 && <Text style={{ color: '#10b981', fontSize: 12 }}> (Recommended)</Text>}
+                        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14, flex: 1 }}>
+                          {alt.label || `Option ${idx + 1}`}
+                          {alt.quality === 'OPTIMAL' && <Text style={{ color: '#10b981', fontSize: 12 }}> (Optimal)</Text>}
                         </Text>
-                        <Text style={{ color: '#10b981', fontWeight: 'bold' }}>{Math.round(alt.estimated_duration / 60)}h</Text>
+                        <Text style={{ color: '#10b981', fontWeight: 'bold' }}>
+                          {alt.extraTime >= 0 ? `+${alt.extraTime}m` : `${alt.extraTime}m`}
+                        </Text>
                       </View>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ color: '#9ca3af', fontSize: 12 }}>Cost: ${Math.round(alt.estimated_cost)}</Text>
-                        <Text style={{ color: '#f59e0b', fontSize: 12 }}>Risk: {alt.risk_score}/100</Text>
+                        <Text style={{ color: '#9ca3af', fontSize: 12 }}>Distance: {alt.distance ?? '—'} km</Text>
+                        <Text style={{ color: '#f59e0b', fontSize: 12 }}>
+                          Hazard: {Math.round((alt.hazardScore ?? 0) * 100)}%
+                        </Text>
                       </View>
                       <Text style={{ color: '#d1d5db', fontSize: 12, lineHeight: 18, fontStyle: 'italic' }}>
-                        {alt.reasoning}
+                        {alt.description || 'AI-evaluated corridor detour.'}
                       </Text>
                     </View>
                   ))}

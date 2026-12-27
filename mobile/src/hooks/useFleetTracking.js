@@ -30,6 +30,7 @@ function toTruck(vehicle, trip) {
   return {
     id: vehicle.license_plate || vehicle.name || vehicle.id,
     vehicleId: vehicle.id,
+    tripId: trip?.trip_id ?? null,
     // No per-driver identity exists in the data model — showing a fabricated
     // name here was exactly the kind of invented data this pass removes, so
     // this is the vehicle's real organization instead, or nothing.
